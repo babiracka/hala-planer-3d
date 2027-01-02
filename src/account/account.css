@@ -287,6 +287,38 @@
   }
 }
 
+/* Held sideways: the button has to be in sight together with the fields */
+@media (pointer: coarse) and (max-height: 480px) {
+  .gate {
+    padding-block: 8px;
+  }
+
+  .gate-form {
+    padding: 8px 22px 12px;
+  }
+
+  .gate-form h1 {
+    display: none;
+  }
+
+  .gate-form label {
+    margin: 6px 0 3px;
+  }
+
+  .gate-form input {
+    height: 42px;
+  }
+
+  .gate-form :is(.gate-hint, .gate-foot) {
+    margin-top: 3px;
+    font-size: 13px;
+  }
+
+  .gate-form .gate-submit {
+    margin-top: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gate-entering .gate-view,
   .gate-entering .gate-form {
