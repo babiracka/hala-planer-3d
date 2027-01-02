@@ -14,6 +14,7 @@ import { SITE_BUILDINGS } from '../utils/smardzowSite';
 import { ENV, isPlanDay } from '../utils/envState';
 import { effectsAmount } from '../utils/graphicsSettings';
 import { IBL_HOLDER } from '../utils/lighting';
+import { RT_PARAMS } from '../utils/skyMaterialPatch';
 
 /**
  * Weather visuals:
@@ -58,6 +59,11 @@ export function registerWeatherMaterials(
         baseEnvMap: mat.envMap,
         baseEnvIntensity: mat.envMapIntensity,
       });
+      // Puddles in Ray Tracing mode (skyMaterialPatch.ts)
+      if (kind === 'ground' && !('WET_GROUND' in (mat.defines ?? {}))) {
+        mat.defines = { ...mat.defines, WET_GROUND: '' };
+        mat.needsUpdate = true;
+      }
       added.push(mat);
     }
   });
@@ -87,20 +93,25 @@ const WET_RESPONSE: Record<WeatherMaterialKind, { darken: number; rough: number;
   roof: { darken: 0.25, rough: 0.45, snow: 0.9, reflect: 0.3 },
 };
 
+/** Share of the roughness drop in Ray Tracing mode: there smooth ground would mirror its surroundings, and that is for the puddles only */
+const TRACED_ROUGH = 0.3;
+
 const SNOW_TINT = new THREE.Color(0.62, 0.65, 0.7);
 
 function useWeatherMaterialUpdater() {
-  const last = useRef({ wet: -1, snow: -1, light: -1, version: -1, env: null as THREE.Texture | null });
+  const last = useRef({ wet: -1, snow: -1, light: -1, version: -1, traced: -1, env: null as THREE.Texture | null });
   useFrame(() => {
     const wet = ENV.wetness;
     const snow = ENV.snow;
     const light = ENV.palette.hemiIntensity;
     // Arrives a few frames after start and is replaced when the sky quality changes
     const env = IBL_HOLDER.environment;
+    const traced = RT_PARAMS[0];
     const l = last.current;
     if (
       l.version === weatherMaterialsVersion &&
       l.env === env &&
+      l.traced === traced &&
       Math.abs(wet - l.wet) < 0.004 &&
       Math.abs(snow - l.snow) < 0.004 &&
       Math.abs(light - l.light) < 0.01
@@ -112,6 +123,7 @@ function useWeatherMaterialUpdater() {
     l.light = light;
     l.version = weatherMaterialsVersion;
     l.env = env;
+    l.traced = traced;
 
     // Reflections on wet ground: the sky IBL, only while it is wet enough to matter
     weatherMaterials.forEach((e, mat) => {
@@ -119,7 +131,7 @@ function useWeatherMaterialUpdater() {
       // Snow covers the wet look
       const wetVisible = wet * (1 - snow * 0.8);
       mat.color.copy(e.baseColor).multiplyScalar(1 - r.darken * wetVisible);
-      mat.roughness = e.baseRoughness * (1 - r.rough * wetVisible) + snow * 0.05;
+      mat.roughness = e.baseRoughness * (1 - r.rough * (traced ? TRACED_ROUGH : 1) * wetVisible) + snow * 0.05;
       // Whitening through emissive, scaled by the ambient light level so snow does not glow at night
       mat.emissive.copy(SNOW_TINT).multiplyScalar(snow * r.snow * Math.min(1, light * 0.75 + 0.04));
       const wantEnv = r.reflect > 0 && wetVisible > 0.25 && env ? env : e.baseEnvMap;

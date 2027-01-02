@@ -59,6 +59,7 @@ uniform float uTime;
 
 vec3 trace(vec3 p, vec3 n, vec3 eye, float away, float mirror, bool ground, float dice, vec3 own) {
   vec3 ray = reflect(eye, n);
+  float rough = (1.0 - mirror) * (1.0 - mirror);
   vec3 from = p + n * (0.02 + away * 0.002);
   float stride = 0.12 + away * 0.006;
   // In a pane the uneven start would show as grain, and thin things as holes
@@ -96,7 +97,7 @@ vec3 trace(vec3 p, vec3 n, vec3 eye, float away, float mirror, bool ground, floa
   }
   if (hit.x < 0.0) return min(missed, vec3(6.0));
   // Rough ground draws lights out towards the eye
-  float smear = (ground ? 0.045 * (1.25 - mirror) : 0.002) * t / (t + away);
+  float smear = (ground ? 0.015 + 0.12 * rough : 0.002) * t / (t + away);
   vec3 sum = vec3(0.0);
   for (int k = -2; k <= 2; k++) sum += min(texture2D(tDiffuse, clamp(hit + vec2(0.0, (float(k) + (ground ? dice - 0.5 : 0.0)) * smear), 0.0, 1.0)).rgb, vec3(6.0));
   vec2 edge = smoothstep(vec2(0.0), vec2(0.1, 0.06), hit) * smoothstep(vec2(0.0), vec2(0.1, 0.06), 1.0 - hit);
@@ -126,11 +127,13 @@ void main() {
   float facing = clamp(-dot(eye, n), 0.0, 1.0);
   float strength = (ground ? 0.12 + 0.88 * pow(1.0 - facing, 3.0) : 0.07 + 0.93 * pow(1.0 - facing, 4.0));
 
+  // The less a surface mirrors, the more blurred
+  float rough = (1.0 - mirror) * (1.0 - mirror);
   vec3 seen = vec3(0.0);
   for (int r = 0; r < RAYS; r++) {
     float a = 6.2832 * (float(r) + dither(3.0)) / float(RAYS);
-    // Wet asphalt is not a perfect mirror: a narrow bundle of rays
-    vec3 m = ground ? normalize(n + (vec4(cos(a), 0.0, sin(a), 0.0) * toWorld).xyz * 0.012 * (1.2 - mirror)) : n;
+    // Wet asphalt is not a perfect mirror: a bundle of rays
+    vec3 m = ground ? normalize(n + (vec4(cos(a), 0.0, sin(a), 0.0) * toWorld).xyz * (0.003 + 0.07 * rough)) : n;
     seen += trace(p, m, eye, away, mirror, ground, (float(r) + dither(0.0)) / float(RAYS), base.rgb);
     if (!ground) { seen *= float(RAYS); break; }
   }

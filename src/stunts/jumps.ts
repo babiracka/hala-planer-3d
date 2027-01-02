@@ -34,7 +34,7 @@ export const JUMPS: readonly StuntJump[] = [
   jump('Wyprzedaż', 'Galeria Dominikańska, dach', [-8594.4, 2545], 20.23, [13, 2, 5.83, 2], [40, 55, 70], [-8636, 2582]),
   jump('Przez ścianę', 'Pasaż Grunwaldzki, 2. piętro', [-9203.7, 1298.9], -22.64, [11, 2, -4.35, 1.8], [20, 28, 36], [-9130, 1263]),
   jump('Kurs na tory', 'Centrum Korona, dach', [-12631.5, -843.5], -90, [12, 2, 4.8, 2], [35, 48, 60], [-12546, -844]),
-  jump('Zakupy z dowozem', 'Magnolia Park, górny parking', [-9460, 6379.4], 51.88, [12, 2, -7.25, 2.4], [35, 50, 65], [-9529, 6377]),
+  jump('Zakupy z dowozem', 'Magnolia Park, dach Castoramy', [-9460, 6379.4], 51.88, [12, 2, -4.75, 2.4], [35, 50, 65], [-9529, 6377]),
   jump('Na drugi brzeg', 'Oława', [-7844, 1288], 40, [14, 2.2, -10.05, 3.6], [56, 68, 82], [-7930, 1186]),
   jump('Odra na raz', 'Odra', [-10036, 3968], 160, [15, 2.2, -16.72, 4], [60, 72, 86], [-10082, 4095]),
   jump('Opóźniony pociąg', 'tory towarowe', [-6916, 1720], -60, [13, 2.2, -8.54, 3], [45, 60, 75], [-6795, 1650]),

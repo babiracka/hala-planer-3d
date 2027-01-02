@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WET_FILM } from '../utils/skyMaterialPatch';
 import { currentSky } from '../utils/skyQuality';
 import { addSkyUniforms, SKY_GLSL } from './skyReflection';
 import { LAYER, MESH_STEP, PAVE_LAYERS, PLAIN, UV_STEP } from './tileMesh';
@@ -235,7 +236,7 @@ const WEAR: Record<number, [number, number, number, number]> = {
   [LAYER.tiles]: [0.45, 0.35, 0, 0], [LAYER.felt]: [0.5, 0.4, 0.4, 0.5], [LAYER.track]: [0.35, 0.3, 0, 0],
 };
 
-/** How much a layer mirrors when it is wet. Water always does */
+/** How much the puddles on a layer mirror. Between them it stays all but matt (WET_FILM). Water always mirrors */
 const WET: Record<number, number> = {
   [LAYER.pavers]: 0.7, [LAYER.walk]: 0.7, [LAYER.setts]: 0.65, [LAYER.grain]: 0.8, [LAYER.asphalt]: 1, [LAYER.fresh]: 1, [LAYER.worn]: 0.9, [LAYER.slabs]: 0.8, [LAYER.kerb]: 0.5,
   [LAYER.tiles]: 0.8,
@@ -373,11 +374,11 @@ const FRAGMENT = `#include <map_fragment>
     pave = mix(pave, vec3(1.38, 1.42, 1.44) * (0.9 + 0.2 * paveNear.a), sleeper * step(abs(vAcross.x), 1.28));
   }
   diffuseColor.rgb *= pave;
-  // Ray Tracing mode in the rain: darker, with a film of water and puddles in the hollows
+  // Ray Tracing mode in the rain: darker, and only the puddles in the deepest hollows mirror
   if (rtParams.y > 0.0) {
-    rtMirror = rtParams.y * PAVE_WET[int(paveLayer)];
-    diffuseColor.rgb *= 1.0 - 0.3 * rtMirror;
-    rtMirror *= mix(0.5, 1.0, smoothstep(0.48, 0.6, paveFar.a * 0.6 + paveNear.r * 0.4));
+    float soaked = rtParams.y * PAVE_WET[int(paveLayer)];
+    diffuseColor.rgb *= 1.0 - 0.3 * soaked;
+    rtMirror = soaked * mix(${WET_FILM}, 1.0, rtPuddle(paveFar.a * 0.6 + paveNear.r * 0.4));
   }`;
 
 /** Asphalt: the sun glints on the grains turned towards it. Taken from the light that arrived, so there is none in the shade */

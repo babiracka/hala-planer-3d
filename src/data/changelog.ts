@@ -3,6 +3,7 @@ export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[]
   { date: '2027-01-02', changes: [
     'Równe wiadukty i mosty, bez załamań na najazdach',
     'Pasy ułożone jak w rzeczywistości: jezdnie płynnie się zwężają, poszerzają i rozdzielają, a auta jadą swoim pasem',
+    'Castorama przy Magnolii zamiast parkingu piętrowego: auta parkują na jej dachu',
     'Kalendarz w telefonie: zloty, rajdy i wyścigi. Nowe: zlot JDM na dachu Magnolii w niedziele i sobotni rajd',
     'Tor Poznań wtopiony w okolicę: prawdziwy las, drogi i budynki oraz wjazd wiaduktem nad torem',
     'Mapa przy oddalaniu traci szczegóły stopniowo, a nie naraz',
