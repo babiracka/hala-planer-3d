@@ -145,6 +145,17 @@ export function terrainAt(h: Float32Array, x: number, z: number): number {
   return p + (r - p) * fv + (s - r) * fu;
 }
 
+/** Cell of a grid of n x n that a coordinate (m from the tile centre) lies in */
+const cellAt = (v: number, n: number): number => Math.max(0, Math.min(n - 1, Math.floor(((v + HALF) * n) / TILE_SIZE)));
+
+/** Slope of one of the two triangles of a cell of the terrain grid (m per m); `first`: the one `terrainAt` takes for fu > fv */
+function steepness(h: Float32Array, i: number, j: number, first: boolean): number {
+  const n = gridSize(h);
+  const at = i * n + j;
+  const q = h[first ? at + n : at + 1];
+  return (Math.hypot(q - h[at], h[at + n + 1] - q) * (n - 1)) / TILE_SIZE;
+}
+
 export type RGB = readonly [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 /** Colour from the map, toned down: mappers pick pure hues, real plaster is paler */
@@ -198,6 +209,9 @@ const BUMP_YELLOW = hex('e0b020');
 const BUMP_BLACK = hex('2c2b2a');
 const BUMP_RED = hex('a8382c');
 const BUMP_PAVED = hex('96695c');
+/** Steeper than this beside water it is a quay (m per m) */
+const QUAY = 0.7;
+const QUAY_STONE = hex('8c8579');
 const TRAIL_EARTH = hex('7d6546');
 const TRAIL_MUD = hex('4a3a28');
 
@@ -268,7 +282,7 @@ export class Builder {
 
   // --- surfaces lying on the terrain
   heights: Float32Array = new Float32Array(HEIGHT_N * HEIGHT_N);
-  /** The slope for the light is measured this far to either side (m) */
+  /** The slope for the light is measured this far to either side (m); in `uneven` cells over one step, so that small bumps show */
   reach = 10;
   private seen = new Int32Array(8192).fill(-1);
   private from = 0;
@@ -302,9 +316,9 @@ export class Builder {
     const pz = Math.round(z / MESH_STEP);
     const slot = (Math.imul(px, 73856093) ^ Math.imul(pz, 19349663)) & 8191;
     const old = this.seen[slot];
-    if (old >= this.from && old < this.n && this.pos[old * 4] === px && this.pos[old * 4 + 2] === pz) return old;
+    if (old >= this.from && old < this.n && this.pos[old * 4] === px && this.pos[old * 4 + 2] === pz && this.color[old * 4 + 3] === this.style) return old;
     const h = this.heights;
-    const r = this.reach;
+    const r = this.uneven?.[cellAt(x, HEIGHT_N - 1) * (HEIGHT_N - 1) + cellAt(z, HEIGHT_N - 1)] ? TILE_SIZE / (gridSize(h) - 1) : this.reach;
     const gx = (terrainAt(h, x + r, z) - terrainAt(h, x - r, z)) / (2 * r);
     const gz = (terrainAt(h, x, z + r) - terrainAt(h, x, z - r)) / (2 * r);
     const l = Math.hypot(gx, 1, gz);
@@ -344,6 +358,9 @@ export class Builder {
   /** Cells of the usual grid where the heights are finer than that; elsewhere such a grid lies flat in the usual triangles */
   uneven: Uint8Array | null = null;
 
+  /** Is there water within a few metres? Steep ground beside it is a wall of stone, in what is laid while this is set */
+  quay: ((x: number, z: number) => boolean) | null = null;
+
   private cut(count: number, x0: number, x1: number, color: RGB, cells = this.uneven ? HEIGHT_N - 1 : gridSize(this.heights) - 1): void {
     const last = cells - 1;
     const S = TILE_SIZE / cells;
@@ -371,17 +388,22 @@ export class Builder {
           [this.a, this.c, this.d] = [a, c, d];
           continue;
         }
-        const g = last + 1 === DITCH_CELLS ? this.ditches : null;
-        const cell = j * DITCH_CELLS + i;
+        const g = cells % DITCH_CELLS === 0 ? this.ditches : null;
+        const cell = Math.floor((j * DITCH_CELLS) / cells) * DITCH_CELLS + Math.floor((i * DITCH_CELLS) / cells);
         const sunk = g !== null && g.start[cell + 1] > g.start[cell];
         for (const s of [1, -1]) {
           const k = clip(this.d, m, s, -s, s * (z0 - x0), this.b);
+          const stone = k > 2 && this.quay !== null && cells > HEIGHT_N - 1 && steepness(this.heights, i, j, s > 0) > QUAY && this.quay(x0 + S / 2, z0 + S / 2);
+          const style = this.style;
+          if (stone) this.style = PLAIN - LAYER.setts;
+          const c = stone ? QUAY_STONE : color;
           const left = this.holes.length ? this.pierce(k) : null;
           for (let q = 0; q < (left?.length ?? 1); q++) {
             if (left) this.b.set(left[q]);
             const n = left ? left[q].length / 2 : k;
-            if (sunk) this.sink(n, g, cell, color); else this.fan(n, color);
+            if (sunk) this.sink(n, g, cell, c); else this.fan(n, c);
           }
+          this.style = style;
         }
       }
     }
@@ -1714,6 +1736,53 @@ function mendDecks(tile: CityTile): MendedDeck[] {
   });
 }
 
+/** The lowest ground within 20 m of each node of a terrain grid */
+function lowest(h: Float32Array): Float32Array {
+  const n = gridSize(h);
+  const reach = Math.max(1, Math.round((n - 1) / (HEIGHT_N - 1)));
+  let from = h;
+  for (const [step, across] of [[1, n], [n, 1]]) {
+    const to = new Float32Array(h.length);
+    for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+      let v = Infinity;
+      for (let q = Math.max(0, i - reach); q <= Math.min(n - 1, i + reach); q++) v = Math.min(v, from[k * across + q * step]);
+      to[k * across + i * step] = v;
+    }
+    from = to;
+  }
+  return from;
+}
+
+/**
+ * Beside banks of finer ground the water stands a little above its bed, so that its edge is where the bank dips into it
+ * and not along the grid
+ */
+function fillUp(level: Float32Array, h: Float32Array, uneven: Uint8Array): void {
+  const n = gridSize(h);
+  const per = (n - 1) / (HEIGHT_N - 1);
+  const up = new Float32Array(h.length);
+  const coarse = (i: number, j: number) => i >= 0 && j >= 0 && i < HEIGHT_N - 1 && j < HEIGHT_N - 1 && !uneven[i * (HEIGHT_N - 1) + j];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const [a, b, c, d] = [Math.ceil(i / per) - 1, Math.floor(i / per), Math.ceil(j / per) - 1, Math.floor(j / per)];
+    if (coarse(a, c) || coarse(a, d) || coarse(b, c) || coarse(b, d)) continue;
+    let top = -Infinity;
+    for (let p = Math.max(0, i - 4); p <= Math.min(n - 1, i + 4); p += 2) for (let q = Math.max(0, j - 4); q <= Math.min(n - 1, j + 4); q += 2) top = Math.max(top, h[p * n + q]);
+    up[i * n + j] = Math.max(0, Math.min(WATER_UP, (top - level[i * n + j]) * 0.3));
+  }
+  for (let i = 0; i < level.length; i++) level[i] += up[i];
+}
+const WATER_UP = 0.3;
+
+/** Is there water within a few metres of a point? */
+function besideWater(tile: CityTile): (x: number, z: number) => boolean {
+  const wet = new Uint8Array(N * N);
+  for (const a of tile.areas) if (a.kind === AREA.water) fillPolygon(wet, a.rings, 1);
+  const C = TILE_SIZE / 4;
+  const near = new Uint8Array(C * C);
+  for (let i = 0; i < wet.length; i++) if (wet[i]) near[Math.floor(Math.floor(i / N) / 4) * C + Math.floor((i % N) / 4)] = 1;
+  return (x, z) => near[cellAt(z, C) * C + cellAt(x, C)] === 1;
+}
+
 // --- the whole tile ---------------------------------------------------------
 /** `ditches`: pieces in this tile (ditches.ts) */
 /** `bare`: no trees may be added there, seen from the tile centre */
@@ -1727,7 +1796,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   base.heights = over.heights = heights;
   if (tile.uneven) {
     base.uneven = over.uneven = tile.uneven;
-    base.reach = over.reach = TILE_SIZE / (gridSize(heights) - 1); // small bumps show in the light
+    base.quay = over.quay = besideWater(tile);
   }
   const ditchList = Float32Array.from(ditches);
   const ditchGrid = bucket(ditchList, DITCH_SIZE, () => DITCH_HALF * 1.5, DITCH_CELLS);
@@ -1743,17 +1812,10 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
   }
   if (tile.base) base.skirt(ground);
   // Water stays level: it lies on the lowest ground around, and banks rise out of it
-  const level = heights.slice();
+  const level = lowest(heights);
+  if (tile.uneven) fillUp(level, heights, tile.uneven);
   // Which ground area is on top, for what is laid over it once more
   const topArea = new Int16Array(N * N).fill(-1);
-  const gn = gridSize(heights);
-  for (let i = 0; i < gn; i++) {
-    for (let j = 0; j < gn; j++) {
-      let v = Infinity;
-      for (let p = Math.max(0, i - 1); p <= Math.min(gn - 1, i + 1); p++) for (let q = Math.max(0, j - 1); q <= Math.min(gn - 1, j + 1); q++) v = Math.min(v, heights[p * gn + q]);
-      level[i * gn + j] = v;
-    }
-  }
   // Paved from wall to wall under a house
   const tunnels = tunnelsOf(tile);
   for (const { covers } of tunnels.values()) for (const rings of covers) {
@@ -1764,6 +1826,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     const water = a.kind === AREA.water;
     if (water) over.heights = level;
     over.style = PLAIN - (a.fresh ? LAYER.fresh : AREA_LAYER[a.kind] ?? LAYER.none);
+    over.quay = water ? null : base.quay;
     flat(over, a.rings, null, a.fresh ? FRESH_LOT : a.photo && a.kind !== AREA.wood ? photo565(a.photo) : AREA_COLOR[a.kind]);
     over.style = PLAIN;
     over.heights = heights;
@@ -1775,6 +1838,7 @@ export function buildTile(tile: CityTile, ditches: number[] = [], ix = 0, iz = 0
     const [x, z] = [(i % N) + 0.5 - HALF, Math.floor(i / N) + 0.5 - HALF];
     if (terrainAt(heights, x, z) - terrainAt(level, x, z) > 0.4) raster[i] = R_GRASS;
   }
+  over.quay = null;
   // Trails lie on the fields; streams and streets cross them on top
   const trodden = trails && layTrails(over, raster, trails);
   // Kerbs go over the pavements and under all streets, so that side streets stay open. Where the pavement is raised (`drawRaised`), it hides them
