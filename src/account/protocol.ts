@@ -6,7 +6,7 @@ export type Save = Record<string, string>;
 export type SaveChanges = Record<string, string | null>;
 
 export type AccountError =
-  | 'nick_taken' | 'bad_nick' | 'bad_password' | 'bad_invite'
+  | 'nick_taken' | 'bad_nick' | 'bad_password'
   | 'wrong_login' | 'too_many_tries' | 'signed_out'
   /** The account was opened in another browser since: that one saves now */
   | 'elsewhere'

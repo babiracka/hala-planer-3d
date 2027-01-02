@@ -53,13 +53,12 @@ const GateForm: React.FC<{ startError: string | null; onDone: () => void }> = ({
   const [nick, setNick] = useState(accountNick() ?? '');
   const [password, setPassword] = useState('');
   const [shown, setShown] = useState(false);
-  const [invite, setInvite] = useState('');
-  const [needsInvite, setNeedsInvite] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(startError);
 
   useEffect(() => {
-    callAccount<{ invite: boolean }>('info', { get: true }).then((i) => setNeedsInvite(i.invite), (e: unknown) => setError(failureText(e)));
+    // Says at once that the server is down, before the form is filled in
+    callAccount('info', { get: true }).catch((e: unknown) => setError(failureText(e)));
   }, []);
 
   const submit = (e: React.FormEvent): void => {
@@ -67,7 +66,7 @@ const GateForm: React.FC<{ startError: string | null; onDone: () => void }> = ({
     if (busy) return;
     setBusy(true);
     setError(null);
-    (isNew ? register(nick, password, invite) : login(nick, password)).then(onDone, (err: unknown) => {
+    (isNew ? register(nick, password) : login(nick, password)).then(onDone, (err: unknown) => {
       setError(failureText(err));
       setBusy(false);
     });
@@ -100,19 +99,11 @@ const GateForm: React.FC<{ startError: string | null; onDone: () => void }> = ({
       </div>
       {isNew && <p className="gate-hint">Co najmniej {MIN_PASSWORD} znaków.</p>}
 
-      {isNew && needsInvite && <>
-        <label htmlFor="gate-invite">Kod zaproszenia</label>
-        <input
-          id="gate-invite" autoComplete="off" autoCapitalize="none" spellCheck={false} required
-          value={invite} onChange={(e) => setInvite(e.target.value)}
-        />
-      </>}
-
       {error && <p className="gate-error" role="alert">{error}</p>}
       <button className="gate-submit" type="submit" disabled={busy}>
         {isNew ? (busy ? 'Zakładam konto…' : 'Załóż konto') : (busy ? 'Loguję…' : 'Zaloguj się')}
       </button>
-      {!isNew && <p className="gate-foot">Nie pamiętasz hasła? Nowe ustawi osoba, która Cię zaprosiła.</p>}
+      {!isNew && <p className="gate-foot">Nie pamiętasz hasła? Nowe ustawi opiekun serwera.</p>}
       {isNew && accountNick() === null && <p className="gate-foot">Dotychczasowe postępy z tej przeglądarki przejdą na konto.</p>}
     </form>
   );
