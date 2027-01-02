@@ -15,7 +15,8 @@ import { NIGHT_LIGHTS, NIGHT_PARS, NIGHT_UNIFORMS } from './nightLight';
  * 4. After dark the nearest street lamps and headlights light everything around them (nightLight.ts).
  *
  * 5. In Ray Tracing mode materials say how much they mirror (`rtMirror`, 0..1) in the alpha of the picture, for
- *    ssrPass.ts; the pavement sets it (paveTexture.ts), the window panes (facades.ts), and wet concrete does here.
+ *    ssrPass.ts; the pavement sets it (paveTexture.ts), the window panes (facades.ts), and the puddles on materials with
+ *    the define WET_GROUND (WeatherEffects.tsx) do here.
  * 6. In Ray Tracing mode smooth things mirror the real surroundings (rtAround.ts) instead of 1.
  *
  * The shared uniforms are added to ShaderLib, whose uniforms three clones per material. Typed arrays
@@ -37,6 +38,9 @@ CLOUD_SHADOW_TARGET.texture.clone = () => CLOUD_SHADOW_TARGET.texture;
 
 /** Ray Tracing mode: on (0 / 1), wetness of the ground 0..1, sky light left to materials that get the global reflections */
 export const RT_PARAMS = new Float32Array([0, 0, 1, 0]);
+
+/** Share of a puddle's mirroring that wet ground has between the puddles: a sheen, no picture. GLSL */
+export const WET_FILM = '0.06';
 
 const PATCH_FLAG = '__halaSkyPatch';
 
@@ -63,11 +67,32 @@ vec3 skyHallStudio( vec3 d, float roughness ) {
 #endif
 `;
 
-/** Only what lies flat under the open sky gets wet; the concrete of the estate gets smoother with it (WeatherEffects.tsx) */
+const PUDDLES = /* glsl */ `
+// hollow: 0..1, mean 0.5. Puddles fill up late in the rain and shrink first when it dries
+float rtPuddle( float hollow ) {
+	float level = mix( 0.8, 0.63, rtParams.y );
+	return smoothstep( level, level + 0.08, hollow ) * smoothstep( 0.3, 0.7, rtParams.y );
+}
+#ifdef WET_GROUND
+float rtHash( vec2 p ) {
+	vec3 q = fract( mod( p, 512.0 ).xyx * 0.1031 );
+	q += dot( q, q.yzx + 33.33 );
+	return fract( ( q.x + q.y ) * q.z );
+}
+float rtNoise( vec2 p ) {
+	vec2 i = floor( p ), f = fract( p );
+	f *= f * ( 3.0 - 2.0 * f );
+	return mix( mix( rtHash( i ), rtHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( rtHash( i + vec2( 0.0, 1.0 ) ), rtHash( i + 1.0 ), f.x ), f.y );
+}
+#endif
+`;
+
+/** Only what lies flat under the open sky gets wet */
 const MIRROR = /* glsl */ `
 	if ( rtParams.y > 0.0 ) {
-		#if defined( STANDARD ) && ! defined( USE_CLEARCOAT )
-			rtMirror = max( rtMirror, 0.85 * rtParams.y * smoothstep( 0.6, 0.3, material.roughness ) );
+		#ifdef WET_GROUND
+			vec2 rtAt = ( cameraPosition + ( vec4( geometryPosition, 0.0 ) * viewMatrix ).xyz ).xz;
+			rtMirror = max( rtMirror, 0.85 * rtParams.y * mix( ${WET_FILM}, 1.0, rtPuddle( rtNoise( rtAt * 0.22 ) * 0.7 + rtNoise( rtAt * 0.9 ) * 0.3 ) ) );
 		#endif
 		rtMirror *= smoothstep( 0.8, 0.95, ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).y ) * ( 1.0 - skyHallMask( geometryPosition ) );
 	}
@@ -115,6 +140,7 @@ function applyPatch(): void {
     RT_AROUND_GLSL +
     NIGHT_PARS +
     'uniform vec4 rtParams;\n' +
+    PUDDLES +
     /* glsl */ `
 uniform vec4 cloudShadowParams;
 uniform sampler2D cloudShadowMap;
