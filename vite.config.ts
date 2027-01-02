@@ -22,10 +22,17 @@ function assetHashes(): Record<string, string> {
   const root = new URL('./public/', import.meta.url);
   const files = (readdirSync(root, { recursive: true }) as string[])
     .map((f) => f.replaceAll('\\', '/'))
-    .filter((f) => /^models\/.+\.(glb|bin)$|^[^/]+-city\.(bin|json)$/.test(f));
-  return Object.fromEntries(
-    files.map((f) => [f, createHash('sha1').update(readFileSync(new URL(f, root))).digest('hex').slice(0, 8)])
-  );
+    .filter((f) => /^models\/.+\.(glb|bin)$|^[^/]+-(city|poznan|a4)\.(bin|json)$/.test(f));
+  const hashOf = (paths: string[]) => {
+    const hash = createHash('sha1');
+    for (const f of paths) hash.update(readFileSync(new URL(f, root)));
+    return hash.digest('hex').slice(0, 8);
+  };
+  return Object.fromEntries([
+    ...files.map((f) => [f, hashOf([f])]),
+    // Hundreds of small squares each: one version for the whole folder
+    ...['green', 'relief'].map((dir) => [dir, hashOf(readdirSync(new URL(`${dir}/`, root)).sort().map((f) => `${dir}/${f}`))]),
+  ]);
 }
 
 export default defineConfig({

@@ -129,7 +129,7 @@ export const StreetFurniture: React.FC<KnockProps> = (props) => {
     const awake = cityState.awake && !isInMountains(x, z);
     root.current.visible = awake;
     if (!awake) return;
-    SORTS.forEach(({ posts }) => posts.load(false));
+    SORTS.forEach(({ posts }) => posts.load(false, x, z));
     if (!SORTS.some(({ posts }) => posts.ready)) return;
     if (!meshes.current) {
       const paint = new THREE.MeshLambertMaterial({ vertexColors: true });

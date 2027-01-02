@@ -582,12 +582,13 @@ export const PanJanek: React.FC<PanJanekProps> = React.memo(({ gateOpen, carGrou
   // Hit by a car: the flight being played (local to this client, like Pan Janek himself)
   const knockdownRef = useRef<ActiveKnockdown | null>(null);
 
-  // His model is 3 MB: it waits until the hall and its cars have been fetched, but no longer than 15 s
+  // His model is 3 MB: it waits until the hall and its cars have been fetched, but no longer than 15 s, and until somebody comes near
   const [hallLoaded, setHallLoaded] = useState(false);
   useEffect(() => {
     if (hallLoaded) return;
     const since = performance.now();
     const timer = window.setInterval(() => {
+      if (animStateRef.current.away) return;
       if (!useProgress.getState().active || performance.now() - since > 15_000) setHallLoaded(true);
     }, 500);
     return () => window.clearInterval(timer);

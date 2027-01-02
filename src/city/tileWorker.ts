@@ -1,5 +1,5 @@
 import stops from '../travel/stops.json';
-import { assetUrl } from '../utils/assetUrl';
+import { assetUrl, folderVersion } from '../utils/assetUrl';
 import { isLandmarkGround, setRentableSites, withLandmarks } from './landmarks/sites';
 import { withPolicePlots } from '../police/cutPlots';
 import { isOnPolicePlot } from '../police/stations';
@@ -72,7 +72,7 @@ function getSquare(folder: string, square: string): Promise<ArrayBuffer | null> 
   const name = folder + square;
   let found = squares.get(name);
   if (!found) {
-    found = fetch(`${name}.bin`).then(async (r) => {
+    found = fetch(`${name}.bin${folderVersion(folder.endsWith('/green/') ? 'green' : 'relief')}`).then(async (r) => {
       if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
       if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return null;
       const packed = new Uint8Array(await r.arrayBuffer());

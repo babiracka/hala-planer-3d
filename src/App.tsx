@@ -89,7 +89,7 @@ import { passengerSeatCount, type Ride } from './utils/carSeats';
 import { HIT_MIN_SPEED } from './utils/carHitDetection';
 import { forgetWalkPose, Scene } from './components/Scene';
 import { TopBar } from './components/ui/TopBar';
-import { Sidebar } from './components/ui/Sidebar';
+import { lazyPanel, preloadPanels } from './utils/lazyPanel';
 import { createRaceStore, type RaceRoom } from './race/RaceStore';
 import { setCatTarget } from './qte/catTheft';
 import { ExamCar } from './licence/ExamCar';
@@ -215,7 +215,7 @@ import { IntroHud, askIntro } from './intro/IntroHud';
 import { useIntro, useIntroOn } from './intro/introStore';
 import { SightsHud } from './sights/SightsHud';
 import { useVisiting } from './sights/visit';
-import { LoadingFade } from './components/SceneWarmup';
+import { LoadingFade, useSceneWarm } from './components/SceneWarmup';
 import { noteLayoutFuel, onFuelCommit } from './fuel/fuelState';
 import { eat } from './needs/needs';
 import { getRoomSectorBests, resetRoomSectors, type SectorTimes } from './utils/lapSplits';
@@ -228,7 +228,6 @@ import { usePlayerPresence } from './utils/usePlayerPresence';
 import { SettingsPanel, StatusLine, type SettingsTab } from './components/ui/SettingsPanel';
 import { WheelPanel } from './components/ui/WheelPanel';
 import { MobileDrivingControls } from './components/ui/MobileDrivingControls';
-import { TuningWorkshop } from './components/ui/TuningWorkshop';
 import { PaintShopPanel } from './components/ui/PaintShopPanel';
 import { useGamepad, usePadHints } from './utils/gamepad';
 import { PhotoMode } from './photo/PhotoMode';
@@ -344,6 +343,9 @@ function loadSavedInitialState(): {
   return { objects: startLayout(), fromUrl: false };
 }
 
+const Sidebar = lazyPanel(() => import('./components/ui/Sidebar').then((m) => m.Sidebar));
+const TuningWorkshop = lazyPanel(() => import('./components/ui/TuningWorkshop').then((m) => m.TuningWorkshop));
+
 /** The places one can plan at in the normal mode: the estate and our own place in the city */
 type Area = 'estate' | 'home';
 const areaOf = (x: number, z: number): Area | null => (isOnSite(x, z) ? 'estate' : isNearHome(x, z) ? 'home' : null);
@@ -410,6 +412,8 @@ export function App() {
   // Default to fast 60 FPS standard mode (no heavy post-fx / planar mirror) for smooth multiplayer
   const [rayTracing, setRayTracing] = useState<boolean>(false);
   const isMobile = useIsMobile();
+  const sceneWarm = useSceneWarm();
+  useEffect(() => { if (sceneWarm) void preloadPanels(); }, [sceneWarm]);
   const [raceStore] = useState(createRaceStore);
   const [mapOpen, setMapOpen] = useState<boolean | 'race'>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => detectMobileDevice());
