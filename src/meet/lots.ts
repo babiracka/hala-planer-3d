@@ -5,19 +5,34 @@ import { estimatePowerHp, fittedRideHeightMm, resolveTuning, tuningPrice } from 
 
 /** Where a meet can be called and what the cars are judged for. The places in both lists go over the wire: new ones at the end */
 
-export interface Lot { name: string; x: number; z: number; radius: number; note?: string }
+export interface Lot {
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  note?: string;
+  /** Has a meet of its own every week (events/calendar.ts). `day`: 0 = Monday */
+  weekly?: { name: string; day: number; hour: number };
+  /** Where the GPS leads when that is not the middle: the way up to a roof */
+  way?: readonly [x: number, z: number];
+}
 
 /** The middle of the widest open part of large car parks of the map (AREA.parking) */
 export const LOTS: readonly Lot[] = [
   // The middle of MILL.yard (city/landmarks/millPlan.ts)
-  { name: 'Młyn Sułkowice', x: -12337, z: -213, radius: 40, note: 'Zlot KSW: czwartki, 18:00' },
+  { name: 'Młyn Sułkowice', x: -12337, z: -213, radius: 40, note: 'Zlot KSW: czwartki, 18:00', weekly: { name: 'Zlot KSW', day: 3, hour: 18 } },
   { name: 'Centrum Borek', x: -6241, z: 5153, radius: 85 },
   { name: 'Magnolia Park', x: -9400, z: 6244, radius: 80 },
   { name: 'Centrum Korona', x: -12425, z: -539, radius: 65 },
   { name: 'P+R Tarczyński Arena', x: -12251, z: 9080, radius: 60 },
   { name: 'Bielany Wrocławskie', x: -2261, z: 6768, radius: 80 },
   { name: 'Lotnisko', x: -8444, z: 14140, radius: 75 },
+  // The widest part of the upper deck, and the foot of its ramp (city/landmarks/carParks.ts)
+  { name: 'Magnolia Park, dach', x: -9486, z: 6319, radius: 40, note: 'Zlot JDM: niedziele, 18:00', weekly: { name: 'Zlot JDM', day: 6, hour: 18 }, way: [-9529, 6377] },
 ];
+
+export const spotGoal = (lot: Lot): { x: number; z: number; name: string; radius: number } =>
+  ({ x: lot.way?.[0] ?? lot.x, z: lot.way?.[1] ?? lot.z, name: `Spot: ${lot.name}`, radius: lot.way ? 12 : lot.radius - 25 });
 
 export interface Category {
   name: string;

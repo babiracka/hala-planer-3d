@@ -224,8 +224,8 @@
 .contacts .phone-invite { border: 0; }
 .contacts .phone-invite .phone-wide { display: flex; flex: 1; width: auto; margin: 0; }
 
-.phone-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
-/* The screens in one row, what leads out of the phone in the other */
+.phone-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+/* The screens first, then what leads out of the phone */
 .phone-key {
   position: relative;
   display: flex;
@@ -233,7 +233,7 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 50px;
+  min-height: 46px;
   border: 0;
   border-bottom: 3px solid #0c0d0f;
   border-radius: var(--r-m);
@@ -245,6 +245,19 @@
 .phone-key:active { border-bottom-width: 1px; transform: translateY(2px); }
 .phone-key[aria-pressed='true'] { background: var(--key); color: var(--on-key); }
 .phone-key:disabled { color: var(--muted); cursor: default !important; }
+
+/* Two weeks, Monday first; days with something on can be picked */
+.calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 6px; text-align: center; }
+.calendar-days > span { color: var(--muted); font-size: 13px; }
+.calendar-days button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 38px; padding: 0; border: 0; border-radius: var(--r-m); background: var(--raised); color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.calendar-days button:disabled { background: none; color: var(--muted); cursor: default; }
+.calendar-days button.past { opacity: 0.45; }
+.calendar-days button.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.calendar-days button[aria-pressed='true'] { background: var(--key); color: var(--on-key); }
+.calendar-days i { display: flex; gap: 3px; height: 5px; }
+.calendar-days i b { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.calendar-days button[aria-pressed='true'] i b { background: currentColor; }
+.calendar h4 { margin: 12px 0 0; color: var(--muted); font-size: 14px; font-weight: 600; }
 
 /* Held upright */
 @media (max-width: 480px) {

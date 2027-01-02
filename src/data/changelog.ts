@@ -1,6 +1,7 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Kalendarz w telefonie: zloty, rajdy i wyścigi. Nowe: zlot JDM na dachu Magnolii w niedziele i sobotni rajd',
     'Mapa przy oddalaniu traci szczegóły stopniowo, a nie naraz',
     'Nowe ulice i parkingi przed lotniskiem: gładki asfalt, pasy i krawężniki',
     'Brak prawa jazdy wychodzi dopiero po zatrzymaniu, a autu bez przeglądu patrol najpierw się przygląda',

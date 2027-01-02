@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bell, BellOff, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Shirt, Smartphone, Trophy, UserPlus, Wallet, X,
+  Bell, BellOff, CalendarDays, Camera, Compass, Contact, Map as MapIcon, MessageSquare, Navigation, RefreshCw, Send, Shirt, Smartphone, Trophy, UserPlus, Wallet, X,
 } from 'lucide-react';
 import { editLook } from '../character/myLook';
 import type { RoundCar } from '../chameleon/types';
@@ -24,6 +24,7 @@ import { localPlayerPose, remotePlayerPosesRef } from '../utils/playerPresence';
 import { rig } from '../utils/trailer';
 import { isUiModalOpen } from '../utils/uiModal';
 import { isBusy } from './busy';
+import { CalendarScreen } from './CalendarScreen';
 import { answer, ask, isUnread, PEOPLE, ping, readAll, stepMessages, useMessages, useUnread, type Who, type World } from './messages';
 import { buttonOf, CLOCK_GOAL, lead, metresTo, MODES, placeOf, startMode, whyNot, type Mode, type PhoneContext } from './modes';
 import { setPhone, usePhone, type Screen } from './phoneStore';
@@ -139,7 +140,7 @@ export const Phone: React.FC<Props> = (props) => {
   );
 };
 
-const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', league: 'Liga tygodnia', contacts: 'Kontakty' };
+const SCREENS: Record<Screen, string> = { chat: 'Czat ekipy', todo: 'Co robić teraz', calendar: 'Kalendarz', league: 'Liga tygodnia', contacts: 'Kontakty' };
 
 const Handset: React.FC<Props & { world: () => World }> = (props) => {
   const { touch, inRoom, players, driving, passenger, onMap, onRaceMap, bringCar, onRoom } = props;
@@ -178,6 +179,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
           <h2>{SCREENS[screen]}</h2>
           {screen === 'chat' ? <Chat {...props} onWriting={setWriting} onRoom={() => go(onRoom)} />
             : screen === 'todo' ? <Todo context={context} go={go} />
+              : screen === 'calendar' ? <CalendarScreen context={context} go={go} raceStore={props.raceStore} />
               : screen === 'league' ? <LeagueScreen context={context} go={go} />
                 : <Contacts {...props} context={context} go={go} />}
         </section>
@@ -185,6 +187,7 @@ const Handset: React.FC<Props & { world: () => World }> = (props) => {
       <nav className="phone-keys" aria-label="Klawisze telefonu">
         {key('Czat', MessageSquare, 'chat')}
         {key('Co robić', Compass, 'todo')}
+        {key('Kalendarz', CalendarDays, 'calendar')}
         {key('Liga', Trophy, 'league')}
         {key('Kontakty', Contact, 'contacts')}
         {key('Mapa', MapIcon, onMap)}

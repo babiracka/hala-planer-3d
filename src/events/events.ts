@@ -5,11 +5,11 @@ import { clearGpsGoal, getGpsGoal, setGpsGoal } from '../gps/navigation';
 import { setMeetInvite } from '../meet/meet';
 import { registerMapPlace } from '../utils/mapLayers';
 import { cargoAt, carrierOf, hotCargo } from './hotCargo';
+import { plannedNow } from './calendar';
 import { EVENTS, MEET } from './catalog';
 import { MAX_BILL } from './cityBill';
 import { onOwnHit } from './damage';
 import { heldBy } from './hold';
-import { KSW_LOT, kswMeet } from './meetEvent';
 import { PHASES, WHY, type EventState, type GameEvent, type Step, type Why } from './types';
 import { isInRoom, isLeader, leaderSlot, mySlot, peerOf, setActLink, setInRoom, slotOfPeer, slots } from './world';
 
@@ -46,7 +46,8 @@ let lastTick = 0;
 let nextAt = Infinity;
 /** The one before: not twice in a row */
 let last = -1;
-let kswDone = '';
+/** Start of the weekly one announced last */
+let plannedDone = 0;
 let send: ((data: unknown) => void) | null = null;
 /** Events that are over: a late packet must not bring them back */
 const ended = new Set<number>();
@@ -184,8 +185,9 @@ function run(now: number, dt: number): void {
   if (phase === 'offer') {
     if (here.every((slot) => s.in.includes(slot) || s.no.includes(slot))) {
       if (!s.in.length) { finish('few'); return; }
-      // The meet at the mill begins on the hour
-      if (!(s.ev === MEET && s.p === KSW_LOT)) until = Math.min(until, now + ANSWERED_S * 1000);
+      // The weekly ones begin on the hour
+      const plan = plannedNow();
+      if (plan?.ev !== s.ev || plan.p !== s.p) until = Math.min(until, now + ANSWERED_S * 1000);
     }
     if (now >= until) begin(now);
   } else if (phase === 'run') {
@@ -200,13 +202,10 @@ function run(now: number, dt: number): void {
 /** What the leader's game does while nothing is on */
 function draw(now: number): void {
   if (!auto || heldBy()) return;
-  if (!alone()) {
-    const { quiet, left } = kswMeet();
-    const day = new Date().toDateString();
-    if (quiet) {
-      if (left !== null && kswDone !== day && EVENTS[MEET].draw() !== null) { kswDone = day; offer(MEET, KSW_LOT, left); }
-      return;
-    }
+  const plan = plannedNow();
+  if (plan && (!alone() || EVENTS[plan.ev].solo)) {
+    if (plan.left !== null && plannedDone !== plan.start && EVENTS[plan.ev].draw() !== null) { plannedDone = plan.start; offer(plan.ev, plan.p, plan.left); }
+    return;
   }
   if (now < nextAt) return;
   const pool = EVENTS.flatMap((def, i) => {
@@ -361,7 +360,7 @@ export function onEventMessage(peerId: string, data: unknown): void {
 
 if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__events = {
-    state: () => ev, left: secondsLeft, offer, startEvent, answerEvent, hurryEvent, kswMeet, EVENTS,
+    state: () => ev, left: secondsLeft, offer, startEvent, answerEvent, hurryEvent, plannedNow, EVENTS,
     soon: (s = 2) => { nextAt = performance.now() + s * 1000; }, end: (s = 1) => { until = performance.now() + s * 1000; },
   };
 }
