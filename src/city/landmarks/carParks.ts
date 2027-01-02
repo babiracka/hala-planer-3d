@@ -169,8 +169,9 @@ export const koronaPark: CarPark = {
   roofs: [box(-12635.9, -834, -12629.9, -793.5), box(-12557.3, -847.4, -12551.2, -807.9)].map((ring) => ({ ring, y: K.n * K.storey + 3.2, color: '#7cc4bd', posts: true })),
 };
 
-// --- Magnolia Park: one deck over the car park towards Legnicka street, two ramps up and one down along the mall ------
-const M = 4.5;
+// --- Magnolia Park: the roof of the Castorama towards Legnicka street, two ramps up and one down along the mall -------
+/** Height of the store on the map */
+const M = 7;
 const magRing = points('-9601.6,6296.8 -9595.5,6289.3 -9590.7,6293 -9573.5,6271.6 -9535.7,6301.3 -9529.6,6294.2 -9523.7,6298.7 -9493.6,6261.2 -9488.3,6265.1 -9406.4,6328.5 -9430.7,6358.3 -9433.5,6355.9 -9441.5,6365.7 -9438.6,6368 -9441.6,6370.1 -9444.8,6370.1 -9451.8,6365.1 -9463.8,6382 -9492.1,6359.6 -9504.8,6376 -9597.6,6302.3 -9597.5,6300.2');
 const magLanes = [
   '-9599,6298.9 -9595.8,6296.5 -9591,6297.9 -9580.2,6305.8 -9506.7,6365.1 -9496.2,6350.8 -9533.9,6321.4 -9581,6285.1 -9591,6297.9', '-9521.4,6305.5 -9532.7,6297.4',
@@ -179,10 +180,11 @@ const magLanes = [
   '-9581,6285.1 -9572.2,6274.6', '-9572.6,6291.6 -9563,6279.1', '-9560.1,6301.2 -9550.5,6289', '-9547.1,6311.2 -9537.6,6299.3',
 ].map(points);
 const magBlocks: Block[] = ['-9469.2,6363.2 -9473.5,6359.9 -9469.5,6356.4 -9465.2,6360.1', '-9436.5,6327 -9440.8,6324 -9437.4,6320.3 -9433.2,6323.6', '-9461.1,6293.5 -9469.2,6286.2 -9467.5,6283.7 -9458.9,6291'].map((t) => ({ ring: points(t), h: 1.6, color: '#d6d4cd' }));
+/** Walls of the store: the deck without the corner that the ramp down passes under */
+export const castoramaRing: Ring = [...points('-9593,6299 -9590.7,6293'), ...magRing.slice(6, -4), ...points('-9593.5,6305.5')];
 export const magnoliaPark: CarPark = {
-  x: -9505, z: 6321, ground: -11.75, signs: [{ from: [-9504.8, 6376], to: [-9515, 6367.9], y: 4.95, text: 'PARKING' }], parapet: '#c9c7c0', accent: '#6e2f38',
+  x: -9505, z: 6321, ground: -11.75, signs: [{ from: [-9504.8, 6376], to: [-9515, 6367.9], y: M - 1.35, text: 'PARKING' }], parapet: '#c9c7c0', accent: '#6e2f38',
   floors: [
-    { y: 0, ring: magRing, edge: 'none', ceil: M - 0.35, blocks: magBlocks.map((b) => ({ ...b, h: M - 0.35 })), lanes: [...magLanes, points('-9499.9,6369.5 -9511.8,6365.5 -9598.9,6300.7')] },
     { y: M, ring: magRing, edge: 'rail', blocks: magBlocks, lanes: magLanes, clear: [points('-9468.6,6369.7 -9472.6,6374.7 -9462,6383 -9457.5,6377')] },
   ],
   ramps: [
@@ -191,7 +193,7 @@ export const magnoliaPark: CarPark = {
     { half: 2.4, pts: graded(points('-9526,6302.2 -9532.7,6297.4 -9563.9,6272.6 -9568.9,6268.7 -9571.3,6268 -9574.1,6268.6 -9576.4,6270.1 -9579.1,6273.4 -9593.7,6292.7 -9598,6299 -9600.5,6302 -9605,6302.6'), M, -0.1, 11, 10) },
   ],
   gaps: [{ x: -9461.2, z: 6378.4, r: 2.8, y: M }, { x: -9598.5, z: 6300, r: 6.5, y: 0 }, { x: -9598.8, z: 6299.6, r: 4.2, y: M }, { x: -9450, z: 6367.4, r: 4.6, y: M }, { x: -9532, z: 6298, r: 3.8, y: M }],
-  roofs: [{ ring: points('-9601,6296 -9595.5,6289.3 -9590.7,6293 -9573.5,6271.6 -9535.7,6301.3 -9530.2,6293.8 -9547.5,6277.4 -9551.4,6274.2 -9546.4,6267.9 -9559.6,6257.6 -9564.6,6263.8 -9572,6257.8 -9591.9,6282.8 -9596.8,6278.8 -9601.5,6285'), y: 8.4, color: '#6f7276', posts: true }],
+  roofs: [{ ring: points('-9601,6296 -9595.5,6289.3 -9590.7,6293 -9573.5,6271.6 -9535.7,6301.3 -9530.2,6293.8 -9547.5,6277.4 -9551.4,6274.2 -9546.4,6267.9 -9559.6,6257.6 -9564.6,6263.8 -9572,6257.8 -9591.9,6282.8 -9596.8,6278.8 -9601.5,6285'), y: M + 3.9, color: '#6f7276', posts: true }],
 };
 
 /** Ground under the ramps outside of the outline: bare of lamps, parked cars and the bridges of the map */

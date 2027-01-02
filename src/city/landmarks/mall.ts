@@ -108,7 +108,7 @@ function cladding(k: Kit, a: P2, b: P2, y0: number, y1: number, s: MallSpec, see
   for (let i = 0; i < f; i++) { const c = l.at(((i + 0.5) * l.length) / f, 0.2); k.box(c[0], c[1], b[0] - a[0], b[1] - a[1], 0.16, 0.4, y0 + 0.2, y1 - 0.3, true); }
 }
 
-function entrance(k: Kit, a: P2, b: P2, s: number, y: number, e: Entrance, accent: Paint, wall: string, roof: number): void {
+export function entrance(k: Kit, a: P2, b: P2, s: number, y: number, e: Entrance, accent: Paint, wall: string, roof: number): void {
   const l = axis(a, b);
   const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
   const w = Math.min(e.width, l.length - 0.4);
