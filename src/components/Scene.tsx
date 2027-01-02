@@ -223,7 +223,7 @@ import { BinRats } from '../city/BinRats';
 import { StreetLamps } from '../city/StreetLamps';
 import { areaAt, isInHills, isInMountains, isLevel, isOnSite, KRZYWA, POZNAN } from '../city/bounds';
 import { noteCarLevel } from '../city/carLevel';
-import { isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
+import { isAboveCircuit, isCityBuilding, isCityOpen, isCityReady, isCityWater, trackCityLevel } from '../city/cityWorld';
 import { playerLevel } from '../city/level';
 import { Mountains } from '../city/MountainScene';
 import { resolveMountainBarriers } from '../city/mountains';
@@ -1123,7 +1123,7 @@ const WalkthroughController: React.FC<{
         )) return false;
         // Rails and tyre walls push a car away: try it on a copy
         const probe = createInitialDriftState(car.id, x, z, rotY);
-        return isInPoznan(x, z) ? !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveKartBarriers(probe, x, z, w, l);
+        return isInPoznan(x, z) ? isAboveCircuit(x, z) || !resolvePoznanBarriers(probe, x, z, w, l) : !resolveTorKrzywaBarrierBounce(probe, w, l) && !resolveKartBarriers(probe, x, z, w, l);
       };
       const fits = (x: number, z: number, rotY: number) => {
         if (!isFree(x, z, rotY, width + 0.6, length + 1)) return false;
@@ -2066,7 +2066,7 @@ const WalkthroughController: React.FC<{
               stepZ = d.z;
               return resolveTorKrzywaBarrierBounce(d, spec.width, spec.length) || tyres;
             }
-            const hit = (mountains ? resolveMountainBarriers : resolvePoznanBarriers)(d, stepX, stepZ, spec.width, spec.length);
+            const hit = !isAboveCircuit(d.x, d.z) && (mountains ? resolveMountainBarriers : resolvePoznanBarriers)(d, stepX, stepZ, spec.width, spec.length);
             stepX = d.x;
             stepZ = d.z;
             return hit;
@@ -2310,7 +2310,7 @@ const WalkthroughController: React.FC<{
       setRealRun(real);
       if (real) { /* not timed */ }
       else if (stepKartTimer(ds.x, ds.z, performance.now())) stopPoznanTimer();
-      else if (isInPoznan(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now());
+      else if (isInPoznan(ds.x, ds.z)) { if (!isAboveCircuit(ds.x, ds.z)) stepPoznanTimer(ds.x, ds.z, performance.now()); }
       else stepTrackTimer(prevCarX, prevCarZ, ds.x, ds.z, performance.now());
 
       // Detect pulling up to Bogdan's trailer near the hall -> show "Jedź na Krzywą [G]" prompt

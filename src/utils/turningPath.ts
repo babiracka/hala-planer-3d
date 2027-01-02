@@ -3,8 +3,8 @@ import { packTable } from '../data/packCar';
 import { forParkedBeside } from '../city/parkedCars';
 import { shrugsOff } from '../chameleon/round';
 import { forTrafficNear } from '../traffic/trafficSim';
-import { isInWorld, isLevel, isOnSite } from '../city/bounds';
-import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
+import { isInKrzywa, isInWorld, isLevel, isOnSite } from '../city/bounds';
+import { findCityContact, hitsCityWall, isAboveCircuit, isClosedCity } from '../city/cityWorld';
 import { boxContact, deeper, type CarContact } from './carContact';
 import { CATALOG, HALL, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
@@ -146,7 +146,7 @@ function polygonsOverlap(
 const CLOSED_GATE_WALLS: WallBox2D[] = [...HALL_WALL_BOXES, ...EXTERIOR_OBSTACLES];
 
 /** Buildings and walls of the circuit this point is on */
-const circuitBoxes = (x: number, z: number): readonly WallBox2D[] => (isInPoznan(x, z) ? POZNAN_BOXES : TOR_KRZYWA_OBSTACLES);
+const circuitBoxes = (x: number, z: number): readonly WallBox2D[] => (!isInPoznan(x, z) ? TOR_KRZYWA_OBSTACLES : isAboveCircuit(x, z) ? [] : POZNAN_BOXES);
 
 const OPEN_GATE_WALLS: WallBox2D[] = [
   ...HALL_WALL_BOXES.flatMap((w) =>
@@ -439,6 +439,8 @@ export function checkWallDrivingCollision(
 ): boolean {
   const away = isLevel(x, z);
   if (!isInWorld(x, z) || stationHits(x, z, rotY, width, length)) return true;
+  // Woods and houses of the tiles stand around Tor Poznań too
+  if (isInPoznan(x, z) && hitsCityWall(x, z, rotY, width, length)) return true;
   if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length) || halinaContact(x, z, rotY, width, length, gateOpen) !== null;
 
   const hw = width * 0.5;
@@ -469,16 +471,17 @@ export function checkWallDrivingCollision(
 /** Middle of a car where it can never be: off the map or inside a building of the city */
 export function isCarOutOfBounds(x: number, z: number): boolean {
   if (!isInWorld(x, z)) return true;
-  return !isLevel(x, z) && !isOnSite(x, z) && isClosedCity(x, z);
+  return !isInKrzywa(x, z) && !isOnSite(x, z) && isClosedCity(x, z);
 }
 
 /** Deepest contact of a driven car with walls and other things that never move */
 export function findWallContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
-  const best = stationContact(x, z, rotY, width, length);
+  let best = stationContact(x, z, rotY, width, length);
   const away = isLevel(x, z);
   if (!away && !isOnSite(x, z)) {
     return deeper(deeper(best, findCityContact(x, z, rotY, width, length)), halinaContact(x, z, rotY, width, length, gateOpen));
   }
+  if (isInPoznan(x, z)) best = deeper(best, findCityContact(x, z, rotY, width, length));
   const walls = away ? circuitBoxes(x, z) : gateOpen ? OPEN_GATE_WALLS : CLOSED_GATE_WALLS;
   const sin = Math.sin(rotY);
   const cos = Math.cos(rotY);

@@ -1,6 +1,7 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Tor Poznań wtopiony w okolicę: prawdziwy las, drogi i budynki oraz wjazd wiaduktem nad torem',
     'Nowe ulice i parkingi przed lotniskiem: gładki asfalt, pasy i krawężniki',
     'Brak prawa jazdy wychodzi dopiero po zatrzymaniu, a autu bez przeglądu patrol najpierw się przygląda',
     'Policja rusza dopiero, gdy świadek potrącenia, kradzieży lub dostawy skończy dzwonić',

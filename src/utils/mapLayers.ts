@@ -30,6 +30,8 @@ export interface MapLine {
   width: number;
   pts: readonly MapPoint[];
   closed?: boolean;
+  /** A bridge: drawn over everything it crosses */
+  over?: boolean;
 }
 
 export interface MapBuilding {
@@ -281,6 +283,6 @@ export function queryMapFeatures(rect: MapRect, mpp: number): { areas: MapArea[]
     for (const b of set.buildings) if (rectsOverlap(b, rect)) buildings.push(b.f);
   });
   areas.sort((a, b) => MAP_AREA_KINDS.indexOf(a.kind) - MAP_AREA_KINDS.indexOf(b.kind));
-  lines.sort((a, b) => MAP_LINE_KINDS.indexOf(a.kind) - MAP_LINE_KINDS.indexOf(b.kind));
+  lines.sort((a, b) => Number(a.over ?? false) - Number(b.over ?? false) || MAP_LINE_KINDS.indexOf(a.kind) - MAP_LINE_KINDS.indexOf(b.kind));
   return { areas, lines, buildings };
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { POZNAN_BOXES } from '../utils/poznanTrack';
+import { isInPoznan, POZNAN_BOXES, poznanClear } from '../utils/poznanTrack';
 import { TOR_KRZYWA_OBSTACLES } from '../utils/raceTrack';
 import { ENV } from '../utils/envState';
 import { useGraphics } from '../utils/graphicsSettings';
@@ -101,6 +101,7 @@ function lawnAt(x: number, z: number, boxes: readonly Box[]): number {
   const site = isOnSite(x, z);
   if (!site && !isLevel(x, z)) return cityGrassAt(x, z) - HALL_ELEVATION;
   if (getSurfaceAt(x, z) !== Surface.Grass) return NaN;
+  if (isInPoznan(x, z) && Number.isNaN(cityGrassAt(x, z))) return NaN;
   if (site && isOutsideWalls(x, z)) {
     const y = cityGrassAt(x, z);
     if (!Number.isNaN(y)) return y - HALL_ELEVATION;
@@ -111,8 +112,8 @@ function lawnAt(x: number, z: number, boxes: readonly Box[]): number {
   return getGroundY(x, z);
 }
 
-/** Lawns of the hand-made maps. Outside the walls of the estate it is the country around it */
-const isMown = (x: number, z: number): boolean => (isOnSite(x, z) && !isOutsideWalls(x, z)) || isLevel(x, z);
+/** Lawns of the hand-made maps. Outside the walls of the estate and away from the circuit it is the country around */
+const isMown = (x: number, z: number): boolean => (isOnSite(x, z) && !isOutsideWalls(x, z)) || (isLevel(x, z) && (!isInPoznan(x, z) || poznanClear(x, z, 14)));
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
