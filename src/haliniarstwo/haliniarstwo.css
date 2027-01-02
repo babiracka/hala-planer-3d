@@ -1,0 +1,538 @@
+/* Phone -> Garaże screen (scrollable inside .phone-screen flex column) */
+.garages-screen {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.garage-home-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.garage-home-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.garage-home-top strong {
+  display: block;
+  font-size: 13px;
+  color: #fff;
+}
+
+.garage-home-top span {
+  font-size: 11px;
+  color: #a5b4fc;
+}
+
+.garage-home-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.garage-warn {
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+.garage-home-actions,
+.garage-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.garage-home-actions button,
+.garage-item-actions button,
+.garage-add-ad-btn,
+.garage-ad-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.garage-home-actions button.danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.garage-item-actions button.primary,
+.garage-ad-form button.primary {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+  font-weight: 600;
+}
+
+.garage-item-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.garage-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.garage-subtabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.garage-subtabs button.active {
+  background: rgba(59, 130, 246, 0.25);
+  border-color: #60a5fa;
+  color: #fff;
+  font-weight: 600;
+}
+
+.garage-filters {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.garage-filters button {
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.garage-filters button.active {
+  background: #3b82f6;
+  border-color: #60a5fa;
+  color: #fff;
+}
+
+.garage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.garage-item {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.garage-item.mine {
+  border-color: #34d399;
+}
+
+.garage-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+
+.garage-item-head strong {
+  display: block;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.garage-item-head small {
+  display: block;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.garage-price {
+  font-weight: 700;
+  color: #fbbf24;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.garage-badges {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.garage-badges span {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.garage-badges span.ok {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.garage-ad-note {
+  margin: 0;
+  font-size: 11px;
+  color: #e2e8f0;
+  line-height: 1.35;
+}
+
+.garage-add-ad-btn {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 6px;
+  background: rgba(37, 99, 235, 0.2);
+  border-color: rgba(96, 165, 250, 0.4);
+}
+
+.garage-ad-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.garage-ad-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.garage-ad-form input,
+.garage-ad-form select {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #fff;
+  padding: 5px 7px;
+  font-size: 11.5px;
+}
+
+/* Preview banner in 3D/2D planning mode (offset left of sidebar so it is never covered) */
+.property-preview-banner {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  z-index: 48;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  border-radius: 12px;
+  padding: 9px 14px;
+  color: #f8fafc;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  max-width: calc(100vw - 420px);
+}
+
+.property-preview-banner strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.property-preview-banner small {
+  display: block;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.property-preview-banner button {
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.property-preview-banner button.primary {
+  background: #2563eb;
+  border-color: #60a5fa;
+}
+
+/* On-site rental prompt & starter car prompt */
+.haliniarstwo-hud-card {
+  position: fixed;
+  bottom: 186px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 12px;
+  padding: 10px 16px;
+  color: #f8fafc;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  max-width: min(92vw, 520px);
+}
+
+.haliniarstwo-hud-card strong {
+  display: block;
+  font-size: 13.5px;
+  color: #fde68a;
+}
+
+.haliniarstwo-hud-card span {
+  display: block;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.haliniarstwo-hud-card button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #60a5fa;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Backpack tab in Sidebar */
+.backpack-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.backpack-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.backpack-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.backpack-car-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.backpack-car-controls input,
+.backpack-car-controls select {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #fff;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.catalog-price-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fbbf24;
+  margin-left: auto;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+/* Sidebar -> Garaż tab + Flag Creator */
+.garage-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.garage-tab-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.garage-rename-row {
+  display: flex;
+  gap: 6px;
+}
+
+.garage-rename-row input {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #fff;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.garage-crew-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.garage-crew-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.garage-crew-row small {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.flag-preview-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 10px;
+}
+
+.flag-preview-canvas {
+  width: 148px;
+  height: 260px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.flag-creator-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flag-creator-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.flag-creator-form input[type='text'],
+.flag-creator-form select {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  color: #fff;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.flag-color-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.flag-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.flag-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  padding: 0;
+}
+
+.flag-swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #3b82f6;
+}
+
+.flag-custom-color {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.flag-custom-color input[type='color'] {
+  width: 20px;
+  height: 20px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}

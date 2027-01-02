@@ -10,6 +10,8 @@ import { barnSolids } from '../barn/places';
 import { lotSolids } from '../dealer/lot';
 import { partyniceSolids } from '../horses/track';
 import { policeBlocks } from '../police/stations';
+import { ALL_PROPERTIES, propertyFrontSpot } from '../haliniarstwo/properties';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 import mapped from './stations.json';
 
 export type Logo = 'pigeon' | 'mushroom' | 'toilet' | 'noughts' | 'breakdown' | 'moth' | 'cactus' | 'horizon' | 'wilted' | 'zenek' | 'spanner' | 'fumes' | 'cork' | 'drop';
@@ -72,6 +74,32 @@ const real = (mapped as Array<[string, number, number, number, number[], number,
     return { id, brand, name: `Stacja ${brand.name}`, x, z, rotY, islands, roof: roof === 1, sign };
   });
 
+/** Where 15 m in front of the gate is a building: measured clear of halls, containers and gate approaches */
+const STATION_SPOTS: Record<string, [number, number]> = { 'hala-krzyki-1': [-6752, 612], 'hala-bielany-1': [-1418, 7140] };
+
+/** One fuel station per non-main large hall territory (`hala_duza`), just like Smardzów */
+const LARGE_HALL_STATIONS: readonly Station[] = (() => {
+  const seenDistrict = new Set<string>(['Smardzów']);
+  const out: Station[] = [];
+  for (const p of isHaliniarstwoOn() ? ALL_PROPERTIES : []) {
+    if (p.kind !== 'hala_duza' || p.isMainHall) continue;
+    if (seenDistrict.has(p.district)) continue;
+    seenDistrict.add(p.district);
+    const front = propertyFrontSpot(p, 15, p.width * 0.55);
+    const [x, z] = STATION_SPOTS[p.id] ?? [front.x, front.z];
+    out.push(
+      small(
+        `hala-fuel-${p.id}`,
+        BRANDS.bogdan,
+        p.district,
+        Math.round(x * 10) / 10,
+        Math.round(z * 10) / 10,
+      ),
+    );
+  }
+  return out;
+})();
+
 export const STATIONS: readonly Station[] = [
   // The yard west of the hall, clear of Bogdan's way out and of the places cars return to
   small('hala', BRANDS.bogdan, 'przy hali', -32, 55),
@@ -81,6 +109,7 @@ export const STATIONS: readonly Station[] = [
   small('poznan', BRANDS.korek, 'Tor Poznań', -153657.8, 25199.6),
   // The first level meadow by the road above Walim, 280 m from the start
   small('walim', BRANDS.kropla, 'Walim', 38838.7, 42295.2, 3.087),
+  ...LARGE_HALL_STATIONS,
   ...real,
 ];
 

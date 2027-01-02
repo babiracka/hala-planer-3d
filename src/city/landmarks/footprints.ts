@@ -11,6 +11,8 @@ export interface Site {
   within: Ring;
   /** ... do not even that: `solid` does it */
   open?: boolean;
+  /** Every block reaching into `within` goes, drawing and walls: something enterable stands there */
+  cut?: boolean;
   /** ... or lose a part: this outline is what stays of them, drawn and solid as before */
   rest?: Ring;
   /** Blocks around this place stay (x, z, radius) */
@@ -45,6 +47,8 @@ export interface Site {
   renewed?: { within: Ring; lanes: readonly Ring[] };
   /** Levels the terrain within an ellipse, fading out over `fade` metres around it */
   level?: { x: number; z: number; rx: number; rz: number; fade: number; y: number };
+  /** ... or only what lies under this outline, with the squares of the height grid it touches */
+  flat?: { ring: Ring; y: number };
   /** The same within any outline */
   plain?: { ring: Ring; fade: number; y: number };
 }
@@ -58,6 +62,20 @@ export function inside(x: number, z: number, r: Ring): boolean {
     if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) hit = !hit;
   }
   return hit;
+}
+
+/** Do two outlines overlap: a corner of one inside the other, or crossing edges */
+function reaches(a: Ring, b: Ring): boolean {
+  const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number) => Math.sign((qx - px) * (z - pz) - (qz - pz) * (x - px));
+  for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) {
+    if (inside(a[i], a[i + 1], b)) return true;
+    for (let k = 0, l = b.length - 2; k < b.length; l = k, k += 2) {
+      if (side(a[j], a[j + 1], a[i], a[i + 1], b[l], b[l + 1]) * side(a[j], a[j + 1], a[i], a[i + 1], b[k], b[k + 1]) < 0
+        && side(b[l], b[l + 1], b[k], b[k + 1], a[j], a[j + 1]) * side(b[l], b[l + 1], b[k], b[k + 1], a[i], a[i + 1]) < 0) return true;
+    }
+  }
+  for (let k = 0; k < b.length; k += 2) if (inside(b[k], b[k + 1], a)) return true;
+  return false;
 }
 
 /** Two lanes (m); any wider and they would cover the pavements beside them */
@@ -112,7 +130,8 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       }
       return n > r.length / 4 && !s.keep?.some(([x, z, d]) => Math.hypot(mx + ox - x, mz + oz - z) < d);
     };
-    if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
+    if (s.cut) tile.buildings = tile.buildings.filter((b) => !reaches(b.rings[0], local(s.within)));
+    else if (s.rest) { for (const b of tile.buildings) if (covered(b)) b.rings = [local(s.rest)]; }
     else if (s.open) tile.buildings = tile.buildings.filter((b) => !covered(b));
     else for (const b of tile.buildings) if (covered(b)) { b.flags |= B_HIDDEN; b.model = true; }
     if (s.closed) tile.passages = tile.passages.filter((p) => !inside(p.pts[0] + ox, p.pts[1] + oz, s.within));
@@ -168,6 +187,14 @@ export function applySites(tile: CityTile, ix: number, iz: number, sites: readon
       const trees: Ring = [];
       for (let i = 0; i < tile.trees.length; i += 2) if (!inside(tile.trees[i] + ox, tile.trees[i + 1] + oz, s.clear)) trees.push(tile.trees[i], tile.trees[i + 1]);
       tile.trees = trees;
+    }
+    if (s.flat) {
+      const ring = local(s.flat.ring);
+      for (let i = 0; i < HEIGHT_N; i++) for (let j = 0; j < HEIGHT_N; j++) {
+        const [x, z] = [i * HEIGHT_STEP - half, j * HEIGHT_STEP - half];
+        // The four squares around this point, those of the next tile included: both tiles have to agree
+        if (reaches(box(x - HEIGHT_STEP, z - HEIGHT_STEP, x + HEIGHT_STEP, z + HEIGHT_STEP), ring)) tile.heights[i * HEIGHT_N + j] = s.flat.y;
+      }
     }
     if (s.level) {
       const { x, z, rx, rz, fade, y } = s.level;

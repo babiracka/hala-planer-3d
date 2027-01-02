@@ -1,6 +1,6 @@
 import stops from '../travel/stops.json';
 import { assetUrl } from '../utils/assetUrl';
-import { isLandmarkGround, withLandmarks } from './landmarks/sites';
+import { isLandmarkGround, setRentableSites, withLandmarks } from './landmarks/sites';
 import { withPolicePlots } from '../police/cutPlots';
 import { isOnPolicePlot } from '../police/stations';
 import { decodeDitches } from './ditches';
@@ -20,6 +20,8 @@ export type TileRequest = {
   road?: string;
   /** Folder of the squares of greenery.ts */
   green: string;
+  /** The rentable halls stand in their places (normal mode): only the main thread knows */
+  rent: boolean;
 };
 export type TileReply = { key: number; tile: TileResult | null; bytes: number; ms: number };
 
@@ -83,7 +85,8 @@ function getGreen(folder: string, square: string): Promise<ArrayBuffer | null> {
 }
 
 self.onmessage = async (e: MessageEvent<TileRequest>) => {
-  const { key, url, road: roadUrl, green } = e.data;
+  const { key, url, road: roadUrl, green, rent } = e.data;
+  setRentableSites(rent);
   try {
     const at = [Math.floor(key / 1024) - 512, (key % 1024) - 512] as const;
     const [res, dug, waits, strip, plants] = await Promise.all([fetch(url), getDitches(), getLights(), roadUrl ? getRoad(roadUrl) : null, getGreen(green, squareOf(...at))]);

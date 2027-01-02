@@ -1,4 +1,5 @@
 import type { WallBox2D } from './geometry';
+import { isHaliniarstwoOn } from '../haliniarstwo/enabled';
 
 /**
  * Real-world layout of the walled industrial estate in Smardzów around our hall, in hall coordinates
@@ -37,7 +38,7 @@ export const SITE_BOUNDS = {
 } as const;
 
 /** Neighbouring buildings at yard level (our own long hall is modelled separately in ExteriorYard / geometry) */
-export const SITE_BUILDINGS: SiteBuilding[] = [
+const ESTATE_BUILDINGS: SiteBuilding[] = [
   // Large dark-grey hall across the north concrete lane (two adjoining parts)
   { name: 'Hala NE (część zachodnia)', xMin: -55.0, xMax: -36.1, zMin: -52.8, zMax: -13.5, wallHeight: 6.0, ridgeHeight: 2.2, ridgeAlong: 'z', roof: 'gable', wallColor: '#cbd1d8', roofColor: '#50565f' },
   { name: 'Hala NE (część wschodnia)', xMin: -36.1, xMax: -15.7, zMin: -52.8, zMax: -13.5, wallHeight: 6.0, ridgeHeight: 2.2, ridgeAlong: 'z', roof: 'gable', wallColor: '#cbd1d8', roofColor: '#50565f' },
@@ -73,6 +74,10 @@ export const SITE_BUILDINGS: SiteBuilding[] = [
   { name: 'Wiata przy silosach 2', xMin: -94.8, xMax: -87.0, zMin: -26.3, zMax: -17.8, wallHeight: 4.0, ridgeHeight: 0.8, ridgeAlong: 'z', roof: 'gable', wallColor: '#bfc5cc', roofColor: '#5d636b' },
   { name: 'Altana', xMin: -43.9, xMax: -37.8, zMin: 204.4, zMax: 208.0, wallHeight: 2.8, ridgeHeight: 0.8, ridgeAlong: 'x', roof: 'gable', wallColor: '#c9ced4', roofColor: '#5d636b' },
 ];
+
+/** With haliniarstwo on, these are enterable rented halls instead (haliniarstwo/properties.ts and walls.ts) */
+const RENTED_OUT = ['Hala warsztatowa A', 'Hala warsztatowa B', 'Hala warsztatowa C', 'Hala przy parkingu (zachód)'];
+export const SITE_BUILDINGS: SiteBuilding[] = isHaliniarstwoOn() ? ESTATE_BUILDINGS.filter((b) => !RENTED_OUT.includes(b.name)) : ESTATE_BUILDINGS;
 
 /** Round footprints from OSM: two tall silos by the north-east sheds and three low tanks in the north scrub */
 export const SITE_SILOS: Array<{ name: string; x: number; z: number; r: number; h: number }> = [

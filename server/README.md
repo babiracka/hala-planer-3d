@@ -108,6 +108,7 @@ nie zostaje.
 | 13 | Tor Krzywa w prawdziwym miejscu i autostrada A4 do niego: starszy serwer nie zna tych granic świata |
 | 14 | otwarty serwer na 100 graczy: numer gracza ma w pozycjach osobny bajt |
 | 15 | wygląd postaci: starszy serwer nie przekazuje go dalej |
+| 16 | ekipy haliniarstwa: ogłoszenia i dołączanie, starszy serwer nie zna tej wiadomości |
 
 Serwer ma w sobie zasady wyścigów (`src/race/engine.ts`), driftu w parze (`src/tandem/engine.ts`) i granice mapy (`src/city/bounds.ts`). Po ich zmianie też
 podnieś `ROOM_PROTO`, inaczej stary serwer będzie sędziował po staremu i odrzucał trasy na nowych terenach.

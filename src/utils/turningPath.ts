@@ -6,6 +6,7 @@ import { forTrafficNear } from '../traffic/trafficSim';
 import { isInWorld, isLevel, isOnSite } from '../city/bounds';
 import { findCityContact, hitsCityWall, isClosedCity } from '../city/cityWorld';
 import { boxContact, deeper, type CarContact } from './carContact';
+import { structureContact } from '../haliniarstwo/walls';
 import { CATALOG, HALL, ObjectKind, SceneObject } from '../types';
 import { EXTERIOR_OBSTACLES, HALL_WALL_BOXES, WallBox2D } from './geometry';
 import { HALINA_CAR_WALLS_OPEN, HALINA_PLACE, HALINA_WALL_BOXES_CLOSED, halinaToWorld, isNearHalina } from './halina';
@@ -439,6 +440,7 @@ export function checkWallDrivingCollision(
 ): boolean {
   const away = isLevel(x, z);
   if (!isInWorld(x, z) || stationHits(x, z, rotY, width, length)) return true;
+  if (structureContact(x, z, rotY, width, length, gateOpen) !== null) return true;
   if (!away && !isOnSite(x, z)) return hitsCityWall(x, z, rotY, width, length) || halinaContact(x, z, rotY, width, length, gateOpen) !== null;
 
   const hw = width * 0.5;
@@ -474,7 +476,7 @@ export function isCarOutOfBounds(x: number, z: number): boolean {
 
 /** Deepest contact of a driven car with walls and other things that never move */
 export function findWallContact(x: number, z: number, rotY: number, width: number, length: number, gateOpen: boolean): CarContact | null {
-  const best = stationContact(x, z, rotY, width, length);
+  const best = deeper(stationContact(x, z, rotY, width, length), structureContact(x, z, rotY, width, length, gateOpen));
   const away = isLevel(x, z);
   if (!away && !isOnSite(x, z)) {
     return deeper(deeper(best, findCityContact(x, z, rotY, width, length)), halinaContact(x, z, rotY, width, length, gateOpen));

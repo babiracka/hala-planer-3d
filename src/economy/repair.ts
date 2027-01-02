@@ -1,4 +1,5 @@
 import { fixAll } from '../breakdown/breakdown';
+import { isNearHome } from '../haliniarstwo/parkCars';
 import { showCityNotice } from '../city/cityNotice';
 import { carConditionPercent } from '../utils/carDamage';
 import { flatTiresOf } from '../utils/tirePuncture';
@@ -25,7 +26,7 @@ const STATION_REACH = 40;
 /** In the planner the car on the lift is at the hall as well */
 function isAtGarage(): boolean {
   const { mode, x, z } = localPlayerPose;
-  if (mode === 'plan' || isOnSite(x, z) || isCarInPaintBay(x, z, true)) return true;
+  if (mode === 'plan' || isOnSite(x, z) || isNearHome(x, z) || isCarInPaintBay(x, z, true)) return true;
   const station = nearestStation(x, z);
   return Math.hypot(station.x - x, station.z - z) < STATION_REACH;
 }

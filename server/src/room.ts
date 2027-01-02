@@ -7,6 +7,7 @@ import { TandemHost } from '../../src/tandem/engine';
 import type { TandemState } from '../../src/tandem/types';
 import { firstFreeSeat, sanitizeRide } from '../../src/utils/carSeats';
 import { createRateLimiter, sanitizeChatText } from '../../src/utils/chat';
+import { CREW_RATE, isCrewData } from '../../src/utils/crewWire';
 import { isNewerDamage, type DamageStamp } from '../../src/utils/damageStamp';
 import { sanitizeLapStats } from '../../src/utils/lapSplits';
 import { applyLayoutEdit } from '../../src/utils/layoutSync';
@@ -117,6 +118,7 @@ export class Room {
   private poses = new Map<string, { x: number; z: number; rotY: number; y?: number }>();
   private relay = new StateRelay();
   private chatLimit = createRateLimiter(8, 5000);
+  private crewLimit = createRateLimiter(CREW_RATE, 5000);
   /** Everything about races runs on performance.now(), which the players translate to their own clocks */
   private race = new RaceHost();
   private chameleon = new ChameleonHost();
@@ -267,6 +269,7 @@ export class Room {
     if (!forGood) this.keepUntil = Date.now() + EMPTY_KEPT_MS;
     this.relay.forget(peerId);
     this.chatLimit.forget(peerId);
+    this.crewLimit.forget(peerId);
     this.raceLimit.forget(peerId);
     this.raceSamples.delete(peerId);
     delete this.acks[peerId];
@@ -373,6 +376,11 @@ export class Room {
         if (text) this.broadcast({ type: 'chat', peerId, nickname: p.info.nickname, text });
         break;
       }
+      case 'crew':
+        if (isCrewData(msg.data) && this.crewLimit.allow(peerId)) {
+          this.broadcast({ type: 'crew', peerId, nickname: p.info.nickname, data: msg.data }, p);
+        }
+        break;
       case 'race_action': {
         if (!this.raceLimit.allow(peerId)) break;
         const now = performance.now();

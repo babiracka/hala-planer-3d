@@ -22,6 +22,8 @@ import { sanitizePalletRack } from '../planner/palletRack';
 import { sanitizeRentItem } from '../rent/rentItems';
 import { sanitizeTuning, tuningEquals } from './carTuning';
 import { sanitizeRoof } from '../roof/roof';
+import { isBannerId } from '../haliniarstwo/banners';
+import { sanitizeFlagDesign } from '../haliniarstwo/flagData';
 import { moveHalinaToItsAddress } from './halina';
 import { moveToMeasuredHall } from './hallResize';
 import { moveKartsToTheirTrack } from './kartLine';
@@ -126,6 +128,14 @@ export function sanitizeSceneObject(raw: unknown): SceneObject | null {
   if (kind === 'ravaglioli_kps32' && typeof o.liftHeight === 'number' && Number.isFinite(o.liftHeight)) {
     obj.liftHeight = clamp(o.liftHeight, 0, LIFT_SPECS.MAX_LIFT_HEIGHT);
   }
+  if (typeof o.ownerId === 'string' && o.ownerId) obj.ownerId = o.ownerId.slice(0, 80);
+  if (o.keyAccess === 'owner' || o.keyAccess === 'crew' || o.keyAccess === 'all') obj.keyAccess = o.keyAccess;
+  if (typeof o.propertyId === 'string' && o.propertyId) obj.propertyId = o.propertyId.slice(0, 80);
+  if (kind === 'halina_banner') {
+    const customFlag = sanitizeFlagDesign(o.customFlag);
+    if (customFlag) obj.customFlag = customFlag;
+    if (isBannerId(o.bannerId)) obj.bannerId = o.bannerId;
+  }
   return obj;
 }
 
@@ -224,6 +234,11 @@ function sameObject(a: SceneObject, b: SceneObject): boolean {
     a.customHeight === b.customHeight &&
     a.shelfLevels === b.shelfLevels &&
     a.locked === b.locked &&
+    a.ownerId === b.ownerId &&
+    a.keyAccess === b.keyAccess &&
+    a.propertyId === b.propertyId &&
+    a.bannerId === b.bannerId &&
+    (a.customFlag === b.customFlag || JSON.stringify(a.customFlag) === JSON.stringify(b.customFlag)) &&
     (a.stretch === b.stretch || JSON.stringify(a.stretch) === JSON.stringify(b.stretch)) &&
     (a.rack === b.rack || JSON.stringify(a.rack) === JSON.stringify(b.rack)) &&
     a.fuel === b.fuel &&
