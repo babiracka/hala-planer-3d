@@ -7,6 +7,8 @@ export type SaveChanges = Record<string, string | null>;
 
 export type AccountError =
   | 'nick_taken' | 'bad_nick' | 'bad_password'
+  /** Signing up: too many new accounts from this address, or on the whole server */
+  | 'too_many_accounts' | 'full'
   | 'wrong_login' | 'too_many_tries' | 'signed_out'
   /** The account was opened in another browser since: that one saves now */
   | 'elsewhere'

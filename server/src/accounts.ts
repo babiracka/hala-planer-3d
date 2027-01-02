@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import {
@@ -29,6 +29,10 @@ const MAX_SESSIONS = 10;
 /** Wrong passwords for one nick within TRIES_MS, then a break */
 const MAX_TRIES = 10;
 const TRIES_MS = 5 * 60_000;
+/** Anybody may sign up, so a script must not fill the disk: new accounts from one address within SIGN_UPS_MS, and all together */
+const MAX_SIGN_UPS = 5;
+const SIGN_UPS_MS = 60 * 60_000;
+const MAX_ACCOUNTS = 1000;
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const hashPassword = (password: string, salt: string): Promise<string> =>
@@ -43,6 +47,8 @@ export class AccountStore {
   /** false: the folder cannot be written, nobody can sign up or save */
   public readonly ok: boolean;
   private tries = new Map<string, { count: number; until: number }>();
+  /** When accounts were made from an address */
+  private signUps = new Map<string, number[]>();
 
   constructor(private readonly dir: string, private readonly log: (text: string) => void) {
     let ok = false;
@@ -56,16 +62,23 @@ export class AccountStore {
     this.ok = ok;
   }
 
-  public async register(rawNick: unknown, password: unknown): Promise<SignedIn> {
+  public async register(rawNick: unknown, password: unknown, address: string): Promise<SignedIn> {
     const nick = cleanNick(rawNick);
     if (!nick) throw new Refusal('bad_nick');
-    const { salt, hash } = await this.newPassword(password);
-    // After the wait above: somebody else may have taken the nick meanwhile
-    if (existsSync(this.path(nick))) throw new Refusal('nick_taken');
-    const account: AccountFile = { v: 1, nick, salt, hash, createdAt: Date.now(), sessions: [], active: '', save: {} };
-    const token = this.addSession(account);
-    this.log(`account ${nick} created`);
-    return { nick, token };
+    const giveBack = this.countSignUp(address);
+    try {
+      const { salt, hash } = await this.newPassword(password);
+      // After the wait above: somebody else may have taken the nick or the last place meanwhile
+      if (existsSync(this.path(nick))) throw new Refusal('nick_taken');
+      if (this.count() >= MAX_ACCOUNTS) throw new Refusal('full');
+      const account: AccountFile = { v: 1, nick, salt, hash, createdAt: Date.now(), sessions: [], active: '', save: {} };
+      const token = this.addSession(account);
+      this.log(`account ${nick} created`);
+      return { nick, token };
+    } catch (e) {
+      giveBack();
+      throw e;
+    }
   }
 
   public async login(rawNick: unknown, password: unknown): Promise<SignedIn> {
@@ -166,6 +179,32 @@ export class AccountStore {
     return account;
   }
 
+  /** Counted before the password is hashed, so that requests sent at once do not slip through. Returns how to undo it */
+  private countSignUp(address: string): () => void {
+    const now = Date.now();
+    const recent = (times: number[] = []): number[] => times.filter((t) => t > now - SIGN_UPS_MS);
+    if (this.signUps.size > 1000) this.signUps.forEach((times, a) => !recent(times).length && this.signUps.delete(a));
+    const times = recent(this.signUps.get(address));
+    if (times.length >= MAX_SIGN_UPS) throw new Refusal('too_many_accounts');
+    this.signUps.set(address, [...times, now]);
+    return () => {
+      const left = [...(this.signUps.get(address) ?? [])];
+      const at = left.indexOf(now);
+      if (at >= 0) left.splice(at, 1);
+      if (left.length) this.signUps.set(address, left);
+      else this.signUps.delete(address);
+    };
+  }
+
+  private count(): number {
+    try {
+      return readdirSync(this.dir).filter((name) => name.endsWith('.json')).length;
+    } catch (e) {
+      this.log(`accounts: list failed: ${String(e)}`);
+      throw new Refusal('disk');
+    }
+  }
+
   private checkTries(key: string): void {
     const t = this.tries.get(key);
     if (t && t.until < Date.now()) this.tries.delete(key);
@@ -207,9 +246,15 @@ export class AccountStore {
   }
 }
 
-const STATUS: Partial<Record<AccountError, number>> = { signed_out: 401, wrong_login: 403, too_many_tries: 429, elsewhere: 409, nick_taken: 409, too_big: 413, disk: 500 };
+const STATUS: Partial<Record<AccountError, number>> = { signed_out: 401, wrong_login: 403, too_many_tries: 429, too_many_accounts: 429, full: 507, elsewhere: 409, nick_taken: 409, too_big: 413, disk: 500 };
 /** Changes are text inside JSON: quotes take two characters, Polish letters two bytes */
 const MAX_BODY = MAX_SAVE * 3;
+
+/** Caddy puts the player's address last, whatever the player sent. Without Caddy (locally) it is the connection's own */
+function addressOf(req: IncomingMessage): string {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim();
+  return forwarded || (req.socket.remoteAddress ?? '');
+}
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const parts: Buffer[] = [];
@@ -248,7 +293,7 @@ export async function answerAccount(store: AccountStore, league: LeagueStore, re
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const body = await readBody(req);
     switch (what) {
-      case 'register': return reply(200, await store.register(body.nick, body.password));
+      case 'register': return reply(200, await store.register(body.nick, body.password, addressOf(req)));
       case 'login': return reply(200, await store.login(body.nick, body.password));
       case 'open': return reply(200, store.open(token));
       case 'save': store.put(token, body.changes); return reply(200, {});
