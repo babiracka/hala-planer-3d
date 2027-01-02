@@ -13,6 +13,9 @@ export function noteDriven(car: SceneObject | null): void {
 export interface PartRef { carId: string; part: CarPart }
 export const samePart = (a: PartRef | null | undefined, b: PartRef | null | undefined): boolean => a === b || (!!a && !!b && a.carId === b.carId && a.part === b.part);
 
+/** Where that part is in the world */
+export const aimPlace = { x: 0, y: 0, z: 0 };
+
 interface Bench {
   /** Spanner in hand */
   wrench: boolean;

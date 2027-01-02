@@ -280,6 +280,7 @@ import {
   setScreenCenterGround,
 } from '../utils/renderControl';
 import type { LiftOccupancy } from '../utils/liftOccupancy';
+import { InteractProjector } from '../interact/InteractProjector';
 
 const STUCK_SLIP = [0.8, 0.8, 0.8, 0.8];
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -3320,6 +3321,7 @@ export const Scene: React.FC<SceneProps> = React.memo(({
       <AssemblyWorld objects={assemblyObjects} carGroupRefs={carGroupRefs} />
       <InteriorCulling cameraMode={cameraMode} inCar={Boolean(drivingCarId || ride)} carGroupRefs={carGroupRefs} />
       <PlayerPresenceProbe mode={cameraMode !== 'walkthrough' ? 'plan' : drivingCarId || ride ? 'drive' : 'walk'} />
+      <InteractProjector gateOpen={gateOpen} />
     </Canvas>
   );
 });

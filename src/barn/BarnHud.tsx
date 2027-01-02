@@ -29,6 +29,8 @@ import { getWinch, startWinch } from './winch';
 import { DONE, isWreck, sameBarn, STEPS } from './wreck';
 import { ActSlot } from '../components/ui/ActSlot';
 import './barn.css';
+import { WorldAct } from '../interact/WorldAct';
+import { carSide } from '../interact/places';
 
 const CHECK_MS = 200;
 const SLOW_MS = 1000;
@@ -232,14 +234,14 @@ export const BarnHud: React.FC<Props> = (props) => {
   if (!active) return null;
   return (
     <>
-      {deed && !patient && !notebook && (deed.do === 'none' ? <ActSlot><div className="barn-act barn-hint" role="status">{deed.text}</div></ActSlot> : (
+      {deed && !patient && !notebook && <WorldAct id="barn" group={`car:${deed.car.id}`} at={carSide(deed.car)} icon={Wrench} label={deed.text} disabled={deed.do === 'none'} run={() => press.current()} keyLabel="E">{deed.do === 'none' ? <ActSlot><div className="barn-act barn-hint" role="status">{deed.text}</div></ActSlot> : (
         <ActSlot>
           <button type="button" className="barn-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
             <Wrench size={16} /> {deed.text}
             {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '7'}</kbd>}
           </button>
         </ActSlot>
-      ))}
+      )}</WorldAct>}
       {!notebook && !patient && (fresh || isHaliniarstwoOn()) && (
         <button type="button" className="rail-btn barn-note" onClick={(e) => { e.currentTarget.blur(); setNotebook(true); }}>
           <NotebookPen size={17} />

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { List, Wrench } from 'lucide-react';
+import { Hand, List, Wrench } from 'lucide-react';
 import { AimBar, type AimBarHandle } from '../barn/AimBar';
 import { ENGINE_IN, isWreck } from '../barn/wreck';
 import { isInRound, useChameleonView } from '../chameleon/round';
@@ -20,9 +20,10 @@ import { isSuspensionPart, PART_INFO, partAt, type CarPart } from './partList';
 import { PartsPanel } from './PartsPanel';
 import { playClank, playDone, playRatchet, playSlip, playTorque } from './sound';
 import { boltsOf, engineProgress, isOff, isWheel, lidOf, nextPart, stateOf, whyNotFit, whyNotTake, withPart, workLeft } from './state';
-import { getBench, noteDriven, samePart, setBench, useBench } from './store';
+import { aimPlace, getBench, noteDriven, samePart, setBench, useBench } from './store';
 import { ActSlot } from '../components/ui/ActSlot';
 import './assembly.css';
+import { WorldAct } from '../interact/WorldAct';
 
 /** A loose part shakes off only on the move (m/s) */
 const SHAKE_SPEED = 3;
@@ -283,9 +284,9 @@ export const AssemblyHud: React.FC<Props> = (props) => {
           )}
           <div className="asm-row">
             {act && (
-              <button type="button" className="asm-act" onClick={click(act.run)}>
+              <WorldAct id="assembly" at={job ? null : aimPlace} icon={aim?.floor ? Hand : Wrench} label={act.text} run={act.run} keyLabel="E"><button type="button" className="asm-act" onClick={click(act.run)}>
                 {act.text}{!touch && eActs && <kbd>E</kbd>}
-              </button>
+              </button></WorldAct>
             )}
             {(wrench || car || held) && (
               <button type="button" onClick={click(toggle)}>

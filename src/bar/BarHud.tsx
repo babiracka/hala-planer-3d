@@ -9,6 +9,7 @@ import { BarPanel } from './BarPanel';
 import { barAt, type Bar } from './places';
 import { ActSlot } from '../components/ui/ActSlot';
 import './bar.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 200;
 
@@ -43,11 +44,11 @@ export const BarHud: React.FC<{ active: boolean; /** On foot, with no car or sof
   return (
     <>
       {near && !inside && (
-        <ActSlot>
+        <WorldAct id="bar" at={{ x: near.x, z: near.z }} icon={Beer} label="Wejdź" title={`Bar ${near.name}`} run={() => setInside(near)} keyLabel="E"><ActSlot>
           <button type="button" className="bar-enter" onClick={(e) => { e.currentTarget.blur(); setInside(near); }}>
             <Beer size={16} /> Wejdź: Bar {near.name} {!touch && <kbd>{pad ? '✚→' : eEnters ? 'E' : '4'}</kbd>}
           </button>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {inside && <BarPanel bar={inside} touch={touch} onClose={() => setInside(null)} />}
     </>

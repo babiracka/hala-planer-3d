@@ -12,6 +12,8 @@ import {
 import { POINTS_LIMIT, useLicence } from './licence';
 import { ActSlot } from '../components/ui/ActSlot';
 import './licence.css';
+import { WorldAct } from '../interact/WorldAct';
+import { EXAM_SIGN } from './route';
 
 const BRAKE_KEYS = ['Space', 'KeyS', 'ArrowDown'];
 /** Breaking off takes two presses (ms) */
@@ -150,7 +152,8 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
   return (
     <>
       {offer && (
-        <ActSlot>
+        <WorldAct id="exam" at={EXAM_SIGN} icon={GraduationCap} label={offer.ready ? `Zdawaj (${EXAM_FEE} zł)` : 'Egzamin wymaga ruchu ulicznego'} disabled={!offer.ready}
+          title={`Egzamin · punkty karne ${points} z ${POINTS_LIMIT}`} run={pressExamKey} keyLabel="E"><ActSlot>
           <div className="fuel-prompt rescue-prompt" role="status">
             <GraduationCap size={18} />
             {!offer.ready
@@ -158,7 +161,7 @@ export const ExamHud: React.FC<Props> = ({ active, hidden, isMobile, raceStore, 
               : <span><strong>Egzamin na prawo jazdy</strong> ({EXAM_FEE} zł). Punkty karne: {points} z {POINTS_LIMIT}{key && <>. Naciśnij <kbd>{key}</kbd></>}</span>}
             {offer.ready && isMobile && <button type="button" className="fuel-hold" onClick={pressExamKey}>Zdawaj</button>}
           </div>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {driving && (
         <section className={`exam-card ${driving.braked ? 'braked' : ''}`} role="status">

@@ -35,6 +35,7 @@ import { isNormalMode } from '../mode/gameMode';
 import { keepInGarage } from '../mode/garage';
 import { carBlock, deliveryFee } from '../mode/shop';
 import { BOGDAN_CAR } from '../mode/start';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 200;
 const SYNC_MS = 1000;
@@ -254,14 +255,14 @@ export const DealerHud: React.FC<Props> = (props) => {
   return (
     <>
       {usable && !offer && !selling && (
-        <ActSlot>
+        <WorldAct id="dealer" at={near && !test ? slotPlace(near.slot) : null} icon={Tag} label="Obejrzyj" title={near ? `${CATALOG[near.kind].shortName}${on ? `, ${zl(near.ask)}` : ''}` : undefined} run={() => press.current()} keyLabel="E"><ActSlot>
           <button type="button" className="dealer-act" onClick={(e) => { e.currentTarget.blur(); press.current(); }}>
             {test ? <><KeyRound size={16} /> Jazda próbna {clock(test.left)}. Oddaj auto</>
               : near ? <><Tag size={16} /> {CATALOG[near.kind].shortName}{on && `, ${zl(near.ask)}`}. Obejrzyj</>
                 : <><HandCoins size={16} /> Sprzedaj auto na placu</>}
             {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '3'}</kbd>}
           </button>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {offer && <OfferPanel offer={offer} onClose={() => setOffer(null)} onTest={() => begin(offer)} onBuy={(price, home) => buy(offer, price, home)} />}
       {selling && <SellPanel car={selling} onClose={() => setSelling(null)} onSell={(price) => sell(selling, price)} />}

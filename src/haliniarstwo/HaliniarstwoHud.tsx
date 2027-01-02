@@ -7,7 +7,7 @@ import type { BannerId } from '../utils/bannerTextures';
 import { localPlayerPose } from '../utils/playerPresence';
 import { bannerDisplayName, MAIN_HALL_BANNERS, propertyDefaultBanner } from './banners';
 import { isHaliniarstwoOn } from './enabled';
-import { ALL_PROPERTIES, nearestProperty, PROPERTY_KIND_LABEL, propertyById, type GarageProperty } from './properties';
+import { ALL_PROPERTIES, nearestProperty, PROPERTY_KIND_LABEL, propertyById, walkFront, type GarageProperty } from './properties';
 import {
   clearJustRentedProperty,
   getGarageDisplayName,
@@ -16,6 +16,7 @@ import {
   useHaliniarstwo,
 } from './store';
 import './haliniarstwo.css';
+import { WorldAct } from '../interact/WorldAct';
 
 interface Props {
   active: boolean;
@@ -28,6 +29,8 @@ interface Props {
 
 interface FlagTarget {
   label: string;
+  x: number;
+  z: number;
   sceneObj?: SceneObject;
   propertyName?: string;
   bannerId?: BannerId;
@@ -97,7 +100,7 @@ export const HaliniarstwoHud: React.FC<Props> = ({
         if (o.ownerId === hali.playerId || o.propertyId === hali.homePropertyId) continue;
         if (home && isInside(home, o.x, o.z)) continue;
         if (Math.hypot(o.x - x, o.z - z) < 3.4) {
-          nextFlag = { label: o.label, sceneObj: o, bannerId: o.bannerId };
+          nextFlag = { label: o.label, x: o.x, z: o.z, sceneObj: o, bannerId: o.bannerId };
           break;
         }
       }
@@ -112,6 +115,8 @@ export const HaliniarstwoHud: React.FC<Props> = ({
             bestD = d;
             nextFlag = {
               label: bannerDisplayName(b.bannerId),
+              x: b.x,
+              z: b.z,
               propertyName: 'Hala w Smardzowie',
               bannerId: b.bannerId,
               slotId: b.slotId,
@@ -129,6 +134,8 @@ export const HaliniarstwoHud: React.FC<Props> = ({
           if (Math.hypot(fb.x - x, fb.z - z) < 3.6) {
             nextFlag = {
               label: bannerDisplayName(fb.bannerId),
+              x: fb.x,
+              z: fb.z,
               propertyName: p.name,
               bannerId: fb.bannerId,
               slotId: fb.slotId,
@@ -203,7 +210,19 @@ export const HaliniarstwoHud: React.FC<Props> = ({
   // Priority 2: Steal flag prompt
   if (flagTarget) {
     const alreadyHolding = hasStolenFlagInBackpack();
+    const steal = (): void => {
+      if (flagTarget.sceneObj) {
+        onStealSceneFlag(flagTarget.sceneObj);
+      } else if (flagTarget.propertyName) {
+        const res = stealFlagToBackpack(flagTarget.propertyName, {
+          bannerId: flagTarget.bannerId,
+          slotId: flagTarget.slotId,
+        });
+        onToast(res.message);
+      }
+    };
     return (
+      <WorldAct id="flag" at={{ x: flagTarget.x, z: flagTarget.z }} icon={Flag} label={alreadyHolding ? 'Masz już flagę w Plecaku' : 'Ukradnij flagę'} title={flagTarget.label} disabled={alreadyHolding} run={steal}>
       <div className="haliniarstwo-hud-card" role="status">
         <Flag size={18} color="#fb923c" />
         <div>
@@ -217,27 +236,20 @@ export const HaliniarstwoHud: React.FC<Props> = ({
         <button
           type="button"
           disabled={alreadyHolding}
-          onClick={() => {
-            if (flagTarget.sceneObj) {
-              onStealSceneFlag(flagTarget.sceneObj);
-            } else if (flagTarget.propertyName) {
-              const res = stealFlagToBackpack(flagTarget.propertyName, {
-                bannerId: flagTarget.bannerId,
-                slotId: flagTarget.slotId,
-              });
-              onToast(res.message);
-            }
-          }}
+          onClick={steal}
         >
           Ukradnij flagę
         </button>
       </div>
+      </WorldAct>
     );
   }
 
   // Priority 3: On-site property rental prompt
   if (nearbyProp) {
+    const rent = (): void => { onToast(onRentProperty(nearbyProp.id).message); };
     return (
+      <WorldAct id="rent-property" at={walkFront(nearbyProp)} icon={Warehouse} label={`Wynajmij: ${zl(nearbyProp.weeklyRent)}/tydz.`} title={`${nearbyProp.name}, ${nearbyProp.areaM2} m²`} run={rent}>
       <div className="haliniarstwo-hud-card" role="status">
         <Warehouse size={18} color="#fbbf24" />
         <div>
@@ -248,14 +260,12 @@ export const HaliniarstwoHud: React.FC<Props> = ({
         </div>
         <button
           type="button"
-          onClick={() => {
-            const res = onRentProperty(nearbyProp.id);
-            onToast(res.message);
-          }}
+          onClick={rent}
         >
           Wynajmij ({zl(nearbyProp.weeklyRent)})
         </button>
       </div>
+      </WorldAct>
     );
   }
 

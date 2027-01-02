@@ -16,6 +16,7 @@ import { courierGoal, dropRun, getCourier, handOver, payNow, secondsLeft, takeGo
 import { setCourierNear } from './key';
 import { ActSlot } from '../components/ui/ActSlot';
 import './courier.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 200;
 /** Slower than this counts as standing (m/s) */
@@ -89,18 +90,20 @@ const Hud: React.FC<Props> = (props) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [can]);
 
+  const fear = run ? 'Zgub policję, klient nie wyjdzie' : 'Zgub policję, handlarz nie gada';
+  const offer = run ? `Oddaj mefedron za ${zl(payNow(run))}` : 'Weź mefedron do rozwiezienia';
   const click = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
   return (
     <>
-      {spot === 'police' && <ActSlot><p className="courier-act courier-hint" role="status">{run ? 'Zgub policję, klient nie wyjdzie' : 'Zgub policję, handlarz nie gada'}</p></ActSlot>}
+      {spot === 'police' && <WorldAct id="courier" at={target} icon={Package} label={fear} disabled><ActSlot><p className="courier-act courier-hint" role="status">{fear}</p></ActSlot></WorldAct>}
       {can && (
-        <ActSlot>
+        <WorldAct id="courier" at={target} icon={Package} label={offer} run={act} keyLabel="E"><ActSlot>
           <button type="button" className="courier-act" onClick={click(act)}>
             <Package size={16} />
-            {run ? `Oddaj mefedron za ${zl(payNow(run))}` : 'Weź mefedron do rozwiezienia'}
+            {offer}
             {!touch && <kbd>{pad ? '✚→' : eActs ? 'E' : '6'}</kbd>}
           </button>
-        </ActSlot>
+        </ActSlot></WorldAct>
       )}
       {run && (
         <ActSlot own>

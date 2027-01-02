@@ -19,7 +19,7 @@ import { Fitting } from './Fitting';
 import { holderOf } from './net';
 import { isEnginePart, isSuspensionPart, isWheel, partAt, WHEELS, wheelFor, type CarPart } from './partList';
 import { canBeTakenApart, isOff, nextPart, stateOf, whyNotTake, workParts } from './state';
-import { getBench, samePart, setBench, type PartRef } from './store';
+import { aimPlace, getBench, samePart, setBench, type PartRef } from './store';
 
 const AIM_MS = 100;
 /** To the side of the car, and to a part (m) */
@@ -262,6 +262,7 @@ export const AssemblyWorld: React.FC<Props> = ({ objects, carGroupRefs }) => {
         off = a;
         aim = ref;
         aimPoint.copy(at);
+        Object.assign(aimPlace, { x: at.x, y: at.y, z: at.z });
       };
       for (const { car } of apart.values()) {
         for (const [n, bolts, x, z] of car.parts!) {

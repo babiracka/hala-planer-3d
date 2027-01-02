@@ -1,6 +1,10 @@
 /** What is new for the player, newest day first. Keep every line to a few words. */
 export const CHANGELOG: ReadonlyArray<{ date: string; changes: readonly string[] }> = [
   { date: '2027-01-02', changes: [
+    'Telefon i tablet: gałka pod lewym kciukiem do chodzenia i płynnego skręcania, a pod prawym sprzęgło, hamulec, gaz i ręczny',
+    'Telefon i tablet: ikony akcji na przedmiotach, gdy podejdziesz, zamiast kart na środku ekranu',
+    'Telefon: lżejsza grafika dobrana do urządzenia, mniej pamięci i szybsze kolejne uruchomienia',
+    'Telefon: przyciski i panele nie zasłaniają drogi, także w pionie',
     'Prawdziwe ukształtowanie terenu: bulwary, nabrzeża, wały i skarpy na całej mapie',
     'Konto założysz bez kodu zaproszenia: wystarczy nick i hasło',
     'Cały Poznań na mapie: ulice, budynki, latarnie, ruch uliczny i GPS, połączony z Torem Poznań, GoKartem i trasą z Wrocławia',

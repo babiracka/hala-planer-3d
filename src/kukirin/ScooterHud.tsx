@@ -8,6 +8,7 @@ import { findScooter, getOffScooter, takeScooter } from './riders';
 import { getScooter, useScooting } from './scooting';
 import { ActSlot } from '../components/ui/ActSlot';
 import './kukirin.css';
+import { WorldAct } from '../interact/WorldAct';
 
 const CHECK_MS = 100;
 /** An arm's length and a jump: they do not stand still (m) */
@@ -55,14 +56,20 @@ export const ScooterHud: React.FC<Props> = ({ active, hidden, onFoot, atHand, to
   const hasKey = on && (riding || !atHand);
   useScooterKey(hasKey ? act : null);
   if (!on) return null;
+  const scooterPlace = () => {
+    const found = findScooter(localPlayerPose.x, localPlayerPose.z, REACH);
+    const lying = found?.fallen?.scooter;
+    return lying ? { x: lying.restX, z: lying.restZ } : found;
+  };
+  // Getting off has no place of its own: the scooter is under us
   return (
-    <ActSlot>
+    <WorldAct id="scooter" at={riding ? null : scooterPlace} live={near === 'rider'} icon={Zap} label={near === 'rider' ? 'Zabierz mu Kukirina' : 'Wsiądź na Kukirina'} run={act} keyLabel="F"><ActSlot>
       <button type="button" className="kuki-act kuki-scooter" onClick={(e) => { e.currentTarget.blur(); act(); }}>
         <Zap size={16} />
         {riding ? <>Zsiądź z Kukirina <span ref={speed}>0 km/h</span></> : near === 'rider' ? 'Zabierz mu Kukirina' : 'Wsiądź na Kukirina'}
         {!touch && hasKey && <kbd>{pad ? 'Y' : 'F'}</kbd>}
       </button>
-    </ActSlot>
+    </ActSlot></WorldAct>
   );
 };
 
